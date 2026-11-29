@@ -3,10 +3,10 @@
 //  - live: the Python backend calling Claude
 // Every function returns plain objects in the same shape for both modes.
 
-import { api } from './api.js?v=0.3.2';
-import { Index, excerpt } from './search.js?v=0.3.2';
-import { state } from './store.js?v=0.3.2';
-import { normalize, similarity, sleep, stripScaffold } from './util.js?v=0.3.2';
+import { api } from './api.js?v=0.4.0';
+import { Index, excerpt } from './search.js?v=0.4.0';
+import { state } from './store.js?v=0.4.0';
+import { normalize, similarity, sleep } from './util.js?v=0.4.0';
 
 let caseIndex = null;
 let caseIndexKey = null;
@@ -44,18 +44,33 @@ function matchScripted(entries, question) {
 
 // ------------------------------------------------------------------ gaps
 
-/** Returns {gaps: [...], message} */
-export async function findGaps(notesText) {
+/** One gap in the shape the interface uses: camelCase evidence, and always a verdict. */
+const NO_EVIDENCE = 'No reliable evidence';
+/** "No reliable evidence", optionally followed by what the problem is; anything else becomes the bare phrase. */
+const noEvidenceFinding = (f) => (typeof f === 'string' && f.toLowerCase().startsWith(NO_EVIDENCE.toLowerCase()) ? f : NO_EVIDENCE);
+const shapeGap = (g) => {
+  const verdict = g.verdict === 'contradicted' ? 'contradicted' : 'uncertain';
+  const evidence = (g.evidence || []).map((c) => ({ docId: c.doc_id ?? c.docId, paragraph: c.paragraph }));
+  // Red is conflicting information or incomplete analysis; amber is "No reliable evidence" or balanced evidence.
+  const RED = ['conflicting_information', 'incomplete_analysis'];
+  const basis = verdict === 'contradicted'
+    ? (RED.includes(g.basis) ? g.basis : 'conflicting_information')
+    : (g.basis === 'balanced_evidence' && evidence.length ? 'balanced_evidence' : 'no_reliable_evidence');
+  return { ...g, verdict, basis, finding: basis === 'no_reliable_evidence' ? noEvidenceFinding(g.finding) : (g.finding || ''), evidence };
+};
+
+/** Returns {gaps: [...], message}. `ignore`: passages the writer already marked "not a gap". */
+export async function findGaps(notesText, ignore = []) {
   if (isLive()) {
-    const gaps = await api.gaps({ ...base(), notes: notesText, max_gaps: 4 });
-    return { gaps, message: gaps.length ? '' : 'No load-bearing gaps found in these notes.' };
+    const gaps = await api.gaps({ ...base(), notes: notesText, ignore: ignore.slice(-50) });
+    return { gaps: gaps.map(shapeGap), message: gaps.length ? '' : 'No load-bearing gaps found in these notes.' };
   }
   await thinking();
   if (!state.demo) {
     return { gaps: [], message: 'Gap finding for this case needs live mode (a configured model). The library and passage search still work.' };
   }
   const text = normalize(notesText);
-  const found = state.demo.gaps.filter((g) => text.includes(normalize(g.quote)));
+  const found = state.demo.gaps.filter((g) => text.includes(normalize(g.quote))).map(shapeGap);
   const message = found.length
     ? (found.length < state.demo.gaps.length ? 'Scripted demo: only gaps whose passages are still in your notes are shown.' : '')
     : 'The scripted demo only recognises the starter notes. Reset the demo, or switch to live mode to analyse your own writing.';
@@ -64,7 +79,7 @@ export async function findGaps(notesText) {
 
 /**
  * Passages of the notes that the documents confirm, for the green highlights:
- * [{quote, citations: [{docId, paragraph}]}]. A nice-to-have, so it never fails the gap check.
+ * {passages: [{quote, citations: [{docId, paragraph}]}], error}. A nice-to-have, so it never fails the gap check.
  */
 export async function findSupported(notesText) {
   const shape = (list) => list.map((p) => ({
@@ -72,11 +87,12 @@ export async function findSupported(notesText) {
     citations: (p.citations || []).map((c) => ({ docId: c.doc_id ?? c.docId, paragraph: c.paragraph })),
   }));
   try {
-    if (isLive()) return shape(await api.supported({ ...base(), notes: notesText }));
+    if (isLive()) return { passages: shape(await api.supported({ ...base(), notes: notesText })), error: null };
     const text = normalize(notesText);
-    return shape((state.demo?.supported || []).filter((p) => text.includes(normalize(p.quote))));
-  } catch {
-    return [];
+    return { passages: shape((state.demo?.supported || []).filter((p) => text.includes(normalize(p.quote)))), error: null };
+  } catch (err) {
+    // Never fails the gap check, but the caller is told, so a failure is not mistaken for "nothing is supported".
+    return { passages: [], error: err.message || 'the request failed' };
   }
 }
 
@@ -95,13 +111,27 @@ export function suggestionsForCase(askedIds) {
   return state.demo.case_qa.filter((e) => !askedIds.has(e.id)).slice(0, 4);
 }
 
+/** The card a document chat was opened from, in the shape the server expects: all of it, not just the question. */
+function cardForChat(card) {
+  return {
+    quote: card.quote,
+    title: card.title || '',
+    question: card.question || '',
+    assumption: card.assumption || '',
+    verdict: card.kind || null, // 'contradicted' | 'uncertain' | 'supported'
+    basis: card.basis || '',
+    finding: card.finding || '',
+    evidence: (card.evidence || []).map((c) => ({ doc_id: c.docId, paragraph: c.paragraph })),
+  };
+}
+
 export async function askDocument({ docId, gap, question, history, notes }) {
   if (isLive()) {
     const r = await api.docChat({
       ...base(),
       doc_id: docId,
       notes,
-      gap: gap ? { quote: gap.quote, question: gap.question || '', assumption: gap.assumption || '' } : null,
+      gap: gap ? cardForChat(gap) : null,
       history: toHistory(history),
       question,
     });
@@ -160,26 +190,31 @@ export async function askCase({ question, history, notes }) {
   };
 }
 
-// ------------------------------------------------------------ structuring
+// ------------------------------------------------------------- worksheet
 
-/** Returns {view, source, message} */
-export async function structureNotes(notesText, insights) {
-  if (isLive()) {
-    const view = await api.structure({
-      ...base(),
-      notes: notesText,
-      insights: insights.map((i) => ({ id: i.id, text: i.text, author: i.author, origin: i.origin?.type || '' })),
-    });
-    return { view, source: 'live', message: '' };
-  }
-  await thinking();
-  if (!state.demo) return { view: null, source: 'demo', message: 'Structuring needs live mode for this case.' };
-  const unchanged = similarity(stripScaffold(notesText), state.caseData.role.starter_notes) > 0.97;
-  return {
-    view: state.demo.structured,
-    source: 'demo',
-    message: unchanged ? '' : 'Scripted demo: this view was prepared for the starter notes and does not reflect your edits. Live mode restructures whatever you write.',
-  };
+/**
+ * Ask the server what is new for the worksheet in some new material: chat answers or supported passages,
+ * [{kind: 'answer'|'supported', text, question?, citations: [{docId, paragraph}]}].
+ * Returns [{section, side, text, sources: [{docId, paragraph}]}]. Needs live mode; never throws.
+ */
+export async function updateWorksheet(existing, material) {
+  if (!isLive()) return [];
+  const notes = await api.worksheet({
+    ...base(),
+    existing: existing.map((e) => ({ section: e.section, side: e.side, text: e.text })),
+    material: material.map((m) => ({
+      kind: m.kind,
+      text: m.text,
+      question: m.question || '',
+      citations: (m.citations || []).map((c) => ({ doc_id: c.docId, paragraph: c.paragraph })),
+    })),
+  });
+  return notes.map((n) => ({
+    section: n.section,
+    side: n.side,
+    text: n.text,
+    sources: (n.citations || []).map((c) => ({ docId: c.doc_id, paragraph: c.paragraph })),
+  }));
 }
 
 // ------------------------------------------------------------------ recheck

@@ -72,7 +72,7 @@ PROVIDER = _provider()
 AWS_REGION = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1"
 
 DEFAULT_MODEL = os.environ.get(
-    "SPARRING_MODEL", "anthropic.claude-opus-5-5" if PROVIDER == "bedrock" else "claude-opus-5-5"
+    "SPARRING_MODEL", "anthropic.claude-sonnet-5-5" if PROVIDER == "bedrock" else "claude-sonnet-5-5"
 )
 
 #: Per-task model and effort. Chat turns are latency-sensitive; gap finding
@@ -84,6 +84,7 @@ TASKS: dict[str, dict[str, str]] = {
     "structure": {"model": DEFAULT_MODEL, "effort": os.environ.get("SPARRING_EFFORT_STRUCTURE", "medium")},
     "recheck": {"model": DEFAULT_MODEL, "effort": "low"},
     "support": {"model": DEFAULT_MODEL, "effort": os.environ.get("SPARRING_EFFORT_SUPPORT", "medium")},
+    "worksheet": {"model": DEFAULT_MODEL, "effort": os.environ.get("SPARRING_EFFORT_WORKSHEET", "low")},
 }
 
 MAX_TOKENS = int(os.environ.get("SPARRING_MAX_TOKENS", "16000"))

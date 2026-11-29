@@ -26,6 +26,31 @@ export function button(label, onClick, className = '', attrs = {}) {
   return el('button', { type: 'button', className, onClick, attrs }, label);
 }
 
+/**
+ * Replace document ids that made it into text from the model with the document's title in quotes.
+ * Ids with a hyphen or a digit (contact-note-3) are replaced wherever they appear; an id that is also an
+ * ordinary word (protocols) only where it is clearly used as an id: quoted, in backticks, or before ¶.
+ * (Mirrors humanize_ids in the Python package.)
+ */
+export function humanizeIds(text, docsById) {
+  const docs = Object.values(docsById || {});
+  if (!text || !docs.length) return text;
+  const ids = docs.map((d) => d.id).sort((a, b) => b.length - a.length);
+  const distinct = ids.filter((i) => i.includes('-') || /\d/.test(i));
+  const plain = ids.filter((i) => !distinct.includes(i));
+  const alt = (list) => list.map((i) => i.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const name = (id) => `\u201c${docsById[id].title}\u201d`;
+  let out = text;
+  if (distinct.length) {
+    out = out.replace(new RegExp(`(^|[^\\w-])[\`"\u201c]?(${alt(distinct)})(?![\\w-])[\`"\u201d]?`, 'g'), (_, before, id) => before + name(id));
+  }
+  if (plain.length) {
+    out = out.replace(new RegExp(`[\`"\u201c](${alt(plain)})[\`"\u201d]`, 'g'), (_, id) => name(id));
+    out = out.replace(new RegExp(`(^|[^\\w-])(${alt(plain)})(?= \u00b6)`, 'g'), (_, before, id) => before + name(id));
+  }
+  return out;
+}
+
 export const escapeHTML = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -36,10 +61,24 @@ export const normalize = (s) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-/** Headings pre-filled in the notes editor; they are structure, not the writer's own words. */
-export const SCAFFOLD_LABELS = ['What do I want?', 'What does the other side want?', 'What’s my plan?'];
+/** The questions pre-filled (in bold) in the notes editor. They are structure, not the writer's own words. */
+export const SCAFFOLD_LABELS = [
+  'What are my core interests and pressures (and why)?',
+  'What are the other side’s interests and pressures? What makes me believe that?',
+  'How do I move forward? Why do I think that may work?',
+];
+/** The earlier wording, so sessions saved before the change still open cleanly. */
+export const LEGACY_LABELS = [
+  ['What do I want?', SCAFFOLD_LABELS[0]],
+  ['What does the other side want?', SCAFFOLD_LABELS[1]],
+  ['What’s my plan?', SCAFFOLD_LABELS[2]],
+];
+/** A line that is only a list marker: the "-" pre-filled under each question, before anything is written. */
+export const BARE_BULLET = /^[\s\u00a0]*[-–•*][\s\u00a0]*$/;
 export const stripScaffold = (text) =>
-  SCAFFOLD_LABELS.reduce((t, label) => t.split(label).join(''), text || '').trim();
+  [...SCAFFOLD_LABELS, ...LEGACY_LABELS.map(([old]) => old)]
+    .reduce((t, label) => t.split(label).join(''), text || '')
+    .split('\n').filter((line) => !BARE_BULLET.test(line)).join('\n').trim();
 
 const wordSet = (s) => new Set((normalize(s).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []));
 

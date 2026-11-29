@@ -42,6 +42,23 @@ def test_gap_documents_are_visible(demo):
             assert doc_id in docs, (gap["id"], doc_id)
 
 
+def test_gap_verdicts_basis_and_evidence_agree(demo):
+    _, _, docs = _visible(demo)
+    for gap in demo["gaps"]:
+        assert gap["verdict"] in ("contradicted", "uncertain"), gap["id"]
+        for c in gap["evidence"]:
+            assert c["doc_id"] in gap["doc_ids"], (gap["id"], c)
+            assert 1 <= c["paragraph"] <= len(docs[c["doc_id"]].paragraphs), (gap["id"], c)
+        if gap["verdict"] == "contradicted":
+            # red points at the conflicting information
+            assert gap["basis"] in ("conflicting_information", "incomplete_analysis"), gap["id"]
+            assert gap["evidence"] and gap["finding"], gap["id"]
+        elif gap["basis"] == "no_reliable_evidence":
+            assert gap["finding"] == "No reliable evidence" and gap["evidence"] == [], gap["id"]
+        else:
+            assert gap["basis"] == "balanced_evidence" and gap["evidence"] and gap["finding"], gap["id"]
+
+
 def test_supported_passages_are_in_starter_notes_and_cite_real_paragraphs(demo):
     _, role, docs = _visible(demo)
     for item in demo.get("supported", []):

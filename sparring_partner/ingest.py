@@ -174,6 +174,7 @@ def build_case(manifest_path: Path, raw_dir: Path | None = None) -> Case:
                 name=r["name"],
                 brief=r["brief"].strip(),
                 counterpart=r.get("counterpart", ""),
+                side=r.get("side", ""),
                 starter_notes=notes,
                 start_here=list(r.get("start_here", [])),
             )

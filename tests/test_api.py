@@ -1,9 +1,10 @@
+import json
 import pytest
 from fastapi.testclient import TestClient
 
 from sparring_partner import config, llm
 from sparring_partner.api import app
-from sparring_partner.schemas import Citation, Gap, GapSet, RecheckResult, SupportedPassage, SupportSet
+from sparring_partner.schemas import Citation, DocAnswer, Gap, GapSet, RecheckResult, SupportedPassage, SupportSet
 
 client = TestClient(app)
 
@@ -51,6 +52,38 @@ def test_document_chat_offline():
     assert 27 in r.json()["cited_paragraphs"]
 
 
+def test_document_chat_receives_the_gap_card():
+    stub = llm.StubLLMClient(
+        {DocAnswer: lambda c: DocAnswer(answer="ok", cited_paragraphs=[27], key_finding=None, follow_ups=[])}
+    )
+    llm.set_client(stub)
+    card = {
+        "quote": "BA pays 6 SD per person per day",
+        "title": "Stadium costs are covered",
+        "question": "What would it cost?",
+        "assumption": "Compensation covers costs.",
+        "verdict": "contradicted",
+        "basis": "conflicting_information",
+        "finding": "The memo says compensation arrives only after 90 days.",
+        "evidence": [{"doc_id": "finance-memo", "paragraph": 27}],
+    }
+    body = {"case_id": "qiso", "role_id": "mayor", "doc_id": "finance-memo", "notes": "my notes here", "question": "when?", "gap": card}
+    r = client.post("/api/chat/document", json=body)
+    assert r.status_code == 200
+    prompt = json.dumps(stub.calls[0]["messages"])
+    for part in ("my notes here", "Stadium costs are covered", "Compensation covers costs.", "arrives only after 90 days", "[27]"):
+        assert part in prompt, part
+    # an unknown kind of card is rejected rather than passed to the model
+    assert client.post("/api/chat/document", json={**body, "gap": {**card, "verdict": "purple"}}).status_code == 422
+
+
+def test_gaps_request_needs_no_limit_but_rejects_nonsense():
+    body = {"case_id": "qiso", "role_id": "mayor", "notes": "x"}
+    assert client.post("/api/gaps", json=body).status_code == 503  # valid request, no model configured
+    assert client.post("/api/gaps", json={**body, "max_gaps": 0}).status_code == 422
+    assert client.post("/api/gaps", json={**body, "max_gaps": 1000}).status_code == 422
+
+
 def test_gaps_offline_is_503():
     r = client.post("/api/gaps", json={"case_id": "qiso", "role_id": "mayor", "notes": "some notes"})
     assert r.status_code == 503
@@ -71,6 +104,10 @@ def test_gaps_with_stub():
                             assumption="Police can do it",
                             lens="Resources",
                             doc_ids=["police-memo"],
+                            verdict="contradicted",
+                            basis="conflicting_information",
+                            finding="The police chief says the force has 22 officers.",
+                            evidence=[Citation(doc_id="police-memo", paragraph=6), Citation(doc_id="police-memo", paragraph=999)],
                             severity="high",
                         )
                     ]
@@ -81,6 +118,41 @@ def test_gaps_with_stub():
     r = client.post("/api/gaps", json={"case_id": "qiso", "role_id": "mayor", "notes": notes})
     assert r.status_code == 200
     assert r.json()[0]["doc_ids"] == ["police-memo"]
+    assert r.json()[0]["verdict"] == "contradicted"
+    assert r.json()[0]["basis"] == "conflicting_information"
+    assert r.json()[0]["finding"] == "The police chief says the force has 22 officers."
+    assert r.json()[0]["evidence"] == [{"doc_id": "police-memo", "paragraph": 6}]  # impossible paragraph dropped
+
+
+def test_gaps_ignore_list_reaches_the_prompt_and_filters():
+    notes = "police can handle gathering people at the stadium."
+    stub = llm.StubLLMClient(
+        {
+            GapSet: lambda c: GapSet(
+                gaps=[
+                    Gap(
+                        quote=notes,
+                        title="Police capacity",
+                        question="How many officers?",
+                        assumption="Police can do it",
+                        lens="Resources",
+                        doc_ids=["police-memo"],
+                        verdict="uncertain",
+                        basis="no_reliable_evidence",
+                        finding="No reliable evidence",
+                        evidence=[],
+                        severity="high",
+                    )
+                ]
+            )
+        }
+    )
+    llm.set_client(stub)
+    body = {"case_id": "qiso", "role_id": "mayor", "notes": notes, "ignore": ["police can handle gathering people"]}
+    r = client.post("/api/gaps", json=body)
+    assert r.status_code == 200
+    assert r.json() == []  # the model flagged a passage the negotiator already dismissed
+    assert "<skip>police can handle gathering people</skip>" in json.dumps(stub.calls[0]["messages"])
 
 
 def test_supported_offline_is_empty():

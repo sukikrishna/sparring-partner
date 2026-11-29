@@ -25,7 +25,11 @@
       "assumption": "Border Authority compensation will cover most of the stadium's cost, and the reserve can bridge the rest.",
       "lens": "Resources",
       "doc_ids": ["finance-memo", "ba-letter", "protocols"],
-      "severity": "high"
+      "severity": "high",
+      "verdict": "contradicted",
+      "basis": "conflicting_information",
+      "finding": "The finance memo puts the weekly shortfall at SD 403,000: compensation covers SD 252,000 of SD 655,000 and is paid only after 90 days, while the reserve lasts about three weeks.",
+      "evidence": [{ "doc_id": "finance-memo", "paragraph": 24 }, { "doc_id": "finance-memo", "paragraph": 25 }, { "doc_id": "finance-memo", "paragraph": 26 }, { "doc_id": "finance-memo", "paragraph": 27 }, { "doc_id": "ba-letter", "paragraph": 9 }, { "doc_id": "protocols", "paragraph": 17 }]
     },
     {
       "id": "g2",
@@ -35,7 +39,11 @@
       "assumption": "The municipal police have the capacity to gather everyone into the stadium without serious resistance.",
       "lens": "Resources",
       "doc_ids": ["police-memo", "kiman-elders"],
-      "severity": "high"
+      "severity": "high",
+      "verdict": "contradicted",
+      "basis": "conflicting_information",
+      "finding": "The police chief writes that the force has 22 officers, two on leave and already on twelve-hour shifts, and cannot round up 6,000 people and guard them.",
+      "evidence": [{ "doc_id": "police-memo", "paragraph": 5 }, { "doc_id": "police-memo", "paragraph": 6 }, { "doc_id": "police-memo", "paragraph": 8 }]
     },
     {
       "id": "g3",
@@ -45,7 +53,11 @@
       "assumption": "The farmers' opposition is temporary and the harvest is unaffected by removals carried out now.",
       "lens": "Stakeholders",
       "doc_ids": ["farmers-letter", "farmer-private", "finance-memo"],
-      "severity": "high"
+      "severity": "high",
+      "verdict": "contradicted",
+      "basis": "conflicting_information",
+      "finding": "A grower writes that farmers will “resist in every way we can” and that about two hundred workers bring in the harvest; the finance memo says the harvest provides about 58% of municipal revenue.",
+      "evidence": [{ "doc_id": "farmers-letter", "paragraph": 4 }, { "doc_id": "farmers-letter", "paragraph": 6 }, { "doc_id": "finance-memo", "paragraph": 31 }]
     },
     {
       "id": "g4",
@@ -55,7 +67,11 @@
       "assumption": "Sharing personal data with Emergency International is low-risk and only affects food planning.",
       "lens": "Process",
       "doc_ids": ["ngo-list", "intl-news-2", "protocols"],
-      "severity": "medium"
+      "severity": "medium",
+      "verdict": "contradicted",
+      "basis": "incomplete_analysis",
+      "finding": "The note does not consider where the list could end up: the NGO list says EI has not stated whether it would share the names with any government department, and residents report flyers asking them to report “suspicious Chiasans” to a private number.",
+      "evidence": [{ "doc_id": "ngo-list", "paragraph": 22 }, { "doc_id": "ngo-list", "paragraph": 24 }]
     }
   ],
   "doc_qa": {

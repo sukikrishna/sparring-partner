@@ -28,10 +28,15 @@ is unsupported, contradicted or only the negotiator's opinion, leave that part o
 Be conservative. Do NOT mark:
 - opinions, predictions, plans or wishes;
 - anything the documents contradict, complicate, qualify or are silent about;
-- anything only a rumour, a social-media post or a clearly partisan source asserts.
+- anything only a rumour, a social-media post or a clearly partisan source asserts as a fact about \
+others. But a document in which a party states its own position, demand or intention does plainly state \
+that position, even if the party has a stake: a guard writing that the guards will not cooperate unless \
+they are included in the food assistance supports "the guards won't help unless they are included". It \
+does not support claims the same document makes about other people or about why.
 
 Rules:
-- `quote` must be copied verbatim from the notes (an exact substring).
+- `quote` must be copied verbatim from the NEGOTIATOR'S NOTES (an exact substring of the text between \
+the <notes> tags), never from a document. The document's wording goes in `citations`, not in `quote`.
 - Each quote must be distinct. Only cite document ids from the provided documents, with the \
 paragraph numbers shown in square brackets.
 - It is fine to return few passages, or none.
@@ -39,7 +44,7 @@ paragraph numbers shown in square brackets.
 )
 
 
-def build_messages(case: Case, role: Role, notes: str, max_passages: int) -> list[dict]:
+def build_messages(case: Case, role: Role, notes: str, max_passages: int | None = None) -> list[dict]:
     docs = case.visible_documents(role.id)
     return [
         {
@@ -49,14 +54,17 @@ def build_messages(case: Case, role: Role, notes: str, max_passages: int) -> lis
                 {
                     "type": "text",
                     "text": f"The negotiator's working notes:\n<notes>\n{notes}\n</notes>\n\n"
-                    f"Return at most {max_passages} supported passages.",
+                    + (f"Return at most {max_passages} supported passages." if max_passages else "Return every supported passage.")
+                    + " Every `quote` must be text from the notes above, not from the documents.",
                 },
             ],
         }
     ]
 
 
-def postprocess(result: SupportSet, case: Case, role: Role, notes: str, max_passages: int) -> list[SupportedPassage]:
+def postprocess(
+    result: SupportSet, case: Case, role: Role, notes: str, max_passages: int | None = None
+) -> list[SupportedPassage]:
     """Anchor quotes to the notes; keep only citations to paragraphs the role can see."""
     visible = {d.id: d for d in case.visible_documents(role.id)}
     seen: set[str] = set()
@@ -74,11 +82,11 @@ def postprocess(result: SupportSet, case: Case, role: Role, notes: str, max_pass
             continue
         seen.add(normalize(quote).lower())
         passages.append(passage.model_copy(update={"quote": quote, "citations": citations[:2]}))
-    return passages[:max_passages]
+    return passages[:max_passages] if max_passages else passages
 
 
 def find_supported(
-    llm: LLMClient | None, case: Case, role: Role, notes: str, max_passages: int = 6
+    llm: LLMClient | None, case: Case, role: Role, notes: str, max_passages: int | None = None
 ) -> list[SupportedPassage]:
     """Passages of the notes the documents confirm. Optional extra: empty without a model."""
     if llm is None or not notes.strip():

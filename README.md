@@ -13,21 +13,28 @@ inconsistent, both within one's notes and across sources. Rehearsing the
 negotiation against a simulated counterpart (role play / replay) is planned for
 a later version and is not part of this release.
 
-![Sparring Partner: AI-Synthesis board, strategy notes with highlighted gaps, and a source document with its chat](docs/images/overview.png)
+![Sparring Partner: strategy notes with highlighted passages and a source document with its chat (screenshot from an earlier version, before the board was removed)](docs/images/overview.png)
 
 ## How it works
 
-You start by choosing a case and the role you will play. The case screen then
-has three columns:
+The app opens straight into one negotiation: the FWB delegate in the Alpha refugee-camp
+case, with the Camp Commander as counterpart. (There is no start screen, case menu or
+Live/Demo toggle for now; `FIXED_START` in `web/js/main.js` brings them back.) It runs in
+Live mode whenever a model is configured, and otherwise as passage search over the
+documents. The screen has three columns:
 
 | Column | Who writes there | What it does |
 |---|---|---|
-| **Your strategy notes** (centre) | only you | Free-flow notes. *Find gaps* highlights passages whose reasoning the documents call into question, each with a question rather than a verdict. After editing, press it again: revised passages are re-checked and clear once they no longer rest on the assumption, and new gaps are added. The same run marks in green the passages the documents confirm (hover for the source). The notes start with three prompts: **What do I want?**, **What does the other side want?** and **What’s my plan?** |
-| **Source Documents** (right) | — | Click a highlight to read the documents behind it, each with its own chat (*Rabbit Hole*). Browse the full **Library**, or **Ask all documents** for questions that are not about one passage. Answers cite paragraphs. |
-| **AI-Synthesis** (left) | AI, plus your own notes | A **Board** of insights from any chat and notes you jot down, filed under a gap or *General*, each labelled with its source. A **Structured view** restates your free-flow notes in negotiation terms (iceberg of positions, interests and values; island of agreement; stakeholders; red lines; alternatives; options) and lists what your notes leave open. |
+| **Your strategy notes** (centre) | only you | Free-flow notes, in plain text. *Find gaps* reads them against the documents and highlights passages in three colours: **green** the documents support it, **red** the documents conflict with it (*conflicting information*) or show it leaves something out (*incomplete analysis*), **amber** the documents give no reliable basis either way (uncertain). Red states the conflicting information and links to it; amber says *No reliable evidence* or what is genuinely balanced. Red and amber each also come with a question rather than a verdict. There is no limit on how many gaps it returns. After editing, press it again: the whole notes are analysed afresh. A highlight you edited gets a new card if the analysis still raises that passage (new question, colour and finding), and disappears if it no longer does; gaps you did not touch stay as they are, and new gaps are added. *Not a gap* is remembered for as long as that text stays unchanged. The notes start with three bold questions, each followed by a `-` to start a list of answers: **What are my core interests and pressures (and why)?**, **What are the other side’s interests and pressures? What makes me believe that?** and **How do I move forward? Why do I think that may work?** |
+| **Source Documents** (right) | — | Click a highlight to open the documents behind it, with the paragraphs that bear on it highlighted in the passage's colour, each document with its own chat (*Rabbit Hole*). Clicking a green passage opens a card showing where in the documents it is supported. Browse the full **Library**, or **Ask all documents** for questions that are not about one passage. Answers cite paragraphs. |
+| **AI-Synthesis** (left) | AI | A **live preparation sheet** with three tabs: *Sides & needs* (each side's stated position and what lies underneath it: needs, fears, values, motives), *Agreement & conflict* (shared and contested facts, shared and clashing values) and *Deal options* (options on the table, each side's alternative if there is no agreement, red lines). It starts empty and fills in by itself, in the background, from the answers of the Rabbit Hole and "Ask all documents" chats and from passages of your notes that the documents confirm (green). Every entry says where it came from, links to the paragraphs it rests on, and can be edited or deleted. It needs Live mode. |
 
-Every AI claim links back to a document and paragraph, and every item in the
-structured view links back to the phrase in your notes it came from.
+Drag the borders between the columns to give each one the width you want (double-click
+a border to reset; arrow keys work when it is focused). Your widths are remembered in the
+browser. The side columns can also be collapsed with their arrow buttons.
+
+Every AI claim links back to a document and paragraph, and so does every entry on the
+worksheet.
 
 ## Quick start
 
@@ -38,9 +45,10 @@ python3 -m http.server 8000 --directory web
 # open http://localhost:8000
 ```
 
-The demo plays the Mayor of Qiso preparing to meet a Border Authority officer,
-with prepared gaps and answers. Other cases and roles work for browsing and
-passage search.
+Without a model this is passage search over the FWB documents. The scripted demo (the
+Mayor of Qiso, with prepared gaps and answers) is part of the code but hidden while
+`FIXED_START` is set; set it to `null` in `web/js/main.js` to get the case picker and the
+demo back.
 
 **Full app.**
 
@@ -93,8 +101,8 @@ Set in the environment or in `.env`:
 | `AWS_REGION` | `us-east-1` | Bedrock region where the Claude models are enabled |
 | `SPARRING_PROVIDER` | `auto` | `anthropic` or `bedrock`; `auto` uses Bedrock when only a Bedrock key is set |
 | `SPARRING_LLM_MODE` | `auto` | `auto`, `anthropic` (require a model) or `offline` |
-| `SPARRING_MODEL` | `claude-opus-5-5` (`anthropic.claude-opus-5-5` on Bedrock) | Model for all tasks |
-| `SPARRING_EFFORT_GAPS` / `_CHAT` / `_STRUCTURE` / `_SUPPORT` | `high` / `low` / `medium` / `medium` | Reasoning effort per task |
+| `SPARRING_MODEL` | `claude-sonnet-5-5` (`anthropic.claude-sonnet-5-5` on Bedrock) | Model for all tasks |
+| `SPARRING_EFFORT_GAPS` / `_CHAT` / `_STRUCTURE` / `_SUPPORT` / `_WORKSHEET` | `high` / `low` / `medium` / `medium` / `low` | Reasoning effort per task |
 | `SPARRING_FALLBACKS` | `default` (`off` on Bedrock) | Server-side refusal fallback (`off` to disable) |
 | `SPARRING_RAW_DIR` | `cases_raw` | Raw case files for ingestion |
 | `SPARRING_ACCEPT_SESSION_LOGS` | `0` | `1` lets the browser post sessions to `/api/sessions` |
@@ -121,10 +129,10 @@ Any other static host works for the demo alone (serve `web/`).
 ## Research use
 
 Sessions persist in the browser per case, role and mode. **Export session**
-downloads the notes, gaps, insights, chat threads, structured view and a
-timestamped interaction log as JSON. For studies, enable
-`SPARRING_ACCEPT_SESSION_LOGS` to collect sessions on the server. Key findings
-from chats are always saved to the board automatically.
+downloads the notes, open gaps, supported passages, passages marked
+*not a gap*, chat threads, the worksheet and a timestamped interaction log as
+JSON. For studies, enable `SPARRING_ACCEPT_SESSION_LOGS` to collect sessions on
+the server.
 
 ## Project layout
 

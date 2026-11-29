@@ -43,6 +43,6 @@ def role_view(case: Case, role_id: str) -> dict:
         "title": case.title,
         "summary": case.summary,
         "role": role.model_dump(),
-        "roles": [{"id": r.id, "name": r.name} for r in case.roles],
+        "roles": [{"id": r.id, "name": r.name, "side": r.side} for r in case.roles],
         "documents": [d.model_dump(exclude={"source"}) for d in case.visible_documents(role_id)],
     }

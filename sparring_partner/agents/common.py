@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from difflib import SequenceMatcher
 
 from ..schemas import Case, ChatTurn, Document, Role
@@ -16,7 +17,35 @@ If the documents are silent, say so.
 - Prefer surfacing evidence and asking a sharp question over prescribing a strategy.
 - Be concise and concrete. Plain language; negotiation terms only where they add precision.
 - Documents can be one-sided, rumour, or propaganda. Say when a source is unverified or partisan.
+- When your text mentions a document, call it by its title in quotation marks, never by its id: ids \
+such as "contact-note-3" mean nothing to the negotiator.
 """
+
+
+def humanize_ids(text: str, docs: Iterable[Document]) -> str:
+    """Replace document ids the model wrote into free text with the document's title in quotes.
+
+    Ids with a hyphen or a digit (``contact-note-3``) are replaced wherever they appear. An id that is
+    also an ordinary word (``protocols``) is replaced only where it is clearly used as an id: quoted,
+    in backticks, or followed by a paragraph mark. Only ids of the documents given are touched.
+    """
+    docs = list(docs)
+    if not text or not docs:
+        return text
+    titles = {d.id: d.title for d in docs}
+    ids = sorted(titles, key=len, reverse=True)
+    distinct = [i for i in ids if "-" in i or any(ch.isdigit() for ch in i)]
+    plain = [i for i in ids if i not in distinct]
+    quoted = "[`\"\u201c]"
+    unquote = "[`\"\u201d]"
+    if distinct:
+        alt = "|".join(re.escape(i) for i in distinct)
+        text = re.sub(rf"(?<![\w-]){quoted}?({alt})(?![\w-]){unquote}?", lambda m: f"\u201c{titles[m.group(1)]}\u201d", text)
+    if plain:
+        alt = "|".join(re.escape(i) for i in plain)
+        text = re.sub(rf"{quoted}({alt}){unquote}", lambda m: f"\u201c{titles[m.group(1)]}\u201d", text)
+        text = re.sub(rf"(?<![\w-])({alt})(?= \u00b6)", lambda m: f"\u201c{titles[m.group(1)]}\u201d", text)
+    return text
 
 
 def role_header(case: Case, role: Role) -> str:

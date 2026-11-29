@@ -1,19 +1,42 @@
-// Source Documents column: the gap list, the full document library, one
-// document chat ("Rabbit Hole") (separate history per gap/document), and a
-// case-wide chat for general questions that are not tied to a gap.
+// Source Documents column: the list of gaps and supported passages, the document that belongs to
+// one of them (its relevant paragraphs highlighted, with its own chat, "Rabbit Hole"), the full
+// document library, and a case-wide chat for questions that are not about one passage.
 
-import * as engine from './engine.js?v=0.3.2';
-import { dismissGap, readNotes, reopenGap, scrollToGap } from './editor.js?v=0.3.2';
+import * as engine from './engine.js?v=0.4.0';
+import { dismissGap, gapsOverlapping, readNotes, scrollToGap, scrollToSupport, supportOverlapping } from './editor.js?v=0.4.0';
 import {
-  addInsight, changed, doc, gapById, log, openGaps, state, thread, threadKey,
-} from './store.js?v=0.3.2';
-import { $, $$, button, el, flash, plural, uid } from './util.js?v=0.3.2';
+  changed, doc, gapById, log, state, supportById, thread, threadKey,
+} from './store.js?v=0.4.0';
+import { feedWorksheet } from './synthesis.js?v=0.4.0';
+import { $, $$, button, el, flash, humanizeIds, plural, uid } from './util.js?v=0.4.0';
+
+/** Text from the model with any document ids shown as the document's title. */
+const say = (text) => humanizeIds(text, state.docsById);
 
 let selectGap = () => {};
+let selectSupport = () => {};
 
 export function initSources(opts) {
   selectGap = opts.selectGap;
+  selectSupport = opts.selectSupport;
 }
+
+/** What each kind of highlight rests on, in words: red points at conflicting information, amber is
+ *  either "No reliable evidence" or genuinely balanced evidence, green is support. */
+const BASIS_LABEL = {
+  conflicting_information: 'Conflicting information',
+  incomplete_analysis: 'Incomplete analysis',
+  balanced_evidence: 'Balanced evidence',
+  no_reliable_evidence: 'No reliable evidence',
+  supported: 'Supported',
+};
+/** What the highlighted paragraphs in a document are called, per kind. */
+const HIGHLIGHT_NOTE = {
+  conflicting_information: ['conflicting paragraph', 'conflicting paragraphs'],
+  incomplete_analysis: ['paragraph showing what is missing', 'paragraphs showing what is missing'],
+  balanced_evidence: ['paragraph with balanced evidence', 'paragraphs with balanced evidence'],
+  supported: ['supporting paragraph', 'supporting paragraphs'],
+};
 
 // ===================================================================== tabs
 
@@ -34,9 +57,8 @@ export function renderSources() {
 function renderTabs() {
   const tabs = $('#src-tabs');
   tabs.textContent = '';
-  const open = openGaps().length;
   const defs = [
-    ['gaps', 'Gaps', state.gapsChecked ? String(open) : ''],
+    ['gaps', 'Gaps', state.gapsChecked ? String(state.gaps.length) : ''],
     ['library', 'Library', String(state.caseData.documents.length)],
     ['ask', 'Ask all documents', ''],
   ];
@@ -52,112 +74,208 @@ function renderTabs() {
 
 // ===================================================================== gaps
 
+/** What a card on the right is about: a gap (red or amber) or a supported passage (green). */
+const focusOfGap = (g) => ({
+  id: g.id, kind: g.verdict, basis: g.basis, finding: g.finding || '', n: g.n, title: g.title, quote: g.quote,
+  question: g.question || '', assumption: g.assumption || '',
+  docIds: g.doc_ids, evidence: g.evidence || [],
+});
+const focusOfSupport = (sp) => ({
+  id: sp.id, kind: 'supported', basis: 'supported', finding: '', n: null, title: '', quote: sp.quote, question: '', assumption: '',
+  docIds: [...new Set(sp.citations.map((c) => c.docId))], evidence: sp.citations,
+});
+
+/** The focus whose document was last scrolled to its first highlighted paragraph. */
+let lastFocusId = null;
+const scrolledTo = new Set();
+
 function renderGapsTab() {
+  const support = state.selectedSupportId && supportById(state.selectedSupportId);
+  if (support) return renderFocus(focusOfSupport(support));
   const gap = state.selectedGapId && gapById(state.selectedGapId);
-  if (gap) return renderGapDetail(gap);
+  if (gap) return renderFocus(focusOfGap(gap));
+  lastFocusId = null;
 
   const wrap = el('div', { className: 'intro', dataset: { scrollKey: 'gaps' } });
   if (!state.gapsChecked) {
     wrap.append(
       el('h3', { text: 'Write first, then find gaps' }),
-      el('p', { text: 'Your strategy notes can be as rough as you like. When you are ready, press “Find gaps”: passages that rest on a questionable assumption get highlighted, each linked to the documents that bear on it. Press it again after editing to re-check.' }),
-      el('p', { text: 'You can also browse the Library or ask a question across all documents at any time. Anything useful you find can be saved to the AI-Synthesis board.' }),
+      el('p', { text: 'Your notes can be as rough as you like. When you are ready, press “Find gaps”. Passages the documents contradict turn red, ones they leave open turn amber, and ones they confirm turn green. Click a highlight to see the documents behind it.' }),
+      el('p', { text: 'You can also browse the Library or ask a question across all documents at any time.' }),
     );
     return wrap;
   }
-  const open = state.gaps.filter((g) => g.status === 'open');
-  const closed = state.gaps.filter((g) => g.status !== 'open');
-  wrap.append(
-    el('h3', { text: open.length ? 'Pick a gap to work on' : 'No open gaps' }),
-    el('p', {
-      text: open.length
-        ? 'Click a highlighted passage in your notes, or choose a gap below. Its source documents open here, with a chat about each.'
-        : 'Every flagged passage has been revised or dismissed. Your saved findings stay on the AI-Synthesis board.',
-    }),
-  );
+  wrap.append(el('h3', { text: state.gaps.length ? 'Pick a gap to work on' : 'No open gaps' }));
+  if (state.gaps.length) {
+    wrap.append(el('p', { text: 'Click a highlighted passage in your notes, or choose one below. Its source documents open here, with the relevant paragraphs highlighted.' }));
+  } else if (!state.supported.length) {
+    wrap.append(el('p', { text: 'Nothing in your notes needs a second look right now. Edit your notes and press “Find gaps” again to re-check.' }));
+  }
   const list = el('ul', { className: 'gaplist' });
-  for (const g of [...open, ...closed]) {
-    const done = g.status !== 'open';
-    list.append(el('li', {},
-      el('button', {
-        type: 'button',
-        className: 'gaprow' + (done ? ' done' : ''),
-        onClick: () => (done ? null : selectGap(g.id)),
-        disabled: done,
-      },
-      el('span', { className: 'num' + (done ? ' done' : ''), text: done ? '✓' : g.n }),
-      el('span', { className: 'gaprow-text' },
-        el('span', { className: 'gaprow-title', text: g.title }),
-        el('span', { className: 'gaprow-sub', text: done ? (g.statusNote || g.status) : g.question }),
-      ),
-      el('span', { className: `sev sev-${g.severity}`, text: g.lens }),
-      ),
-      g.status === 'dismissed' ? button('Reopen', () => reopenGap(g.id), 'link-btn') : null,
-    ));
+  for (const g of state.gaps) {
+    list.append(el('li', {}, el('button', {
+      type: 'button',
+      className: `gaprow v-${g.verdict}`,
+      onClick: () => selectGap(g.id),
+    },
+    el('span', { className: `num v-${g.verdict}`, text: g.n }),
+    el('span', { className: 'gaprow-text' },
+      el('span', { className: 'gaprow-title', text: say(g.title) }),
+      el('span', { className: 'gaprow-sub', text: say(g.question) })),
+    el('span', { className: `verdict-pill v-${g.verdict}`, text: BASIS_LABEL[g.basis] }),
+    )));
   }
   wrap.append(list);
+
+  if (state.supported.length) {
+    wrap.append(el('h4', { className: 'list-head', text: 'Supported by the documents' }));
+    const ok = el('ul', { className: 'gaplist' });
+    for (const sp of state.supported) {
+      const refs = sp.citations.map((c) => doc(c.docId)).filter(Boolean);
+      ok.append(el('li', {}, el('button', {
+        type: 'button',
+        className: 'gaprow v-supported',
+        onClick: () => selectSupport(sp.id),
+      },
+      el('span', { className: 'num v-supported', text: '✓' }),
+      el('span', { className: 'gaprow-text' },
+        el('span', { className: 'gaprow-title quote', text: `“${sp.quote}”` }),
+        el('span', { className: 'gaprow-sub', text: [...new Set(refs.map((d) => d.title))].join(' · ') })),
+      )));
+    }
+    wrap.append(ok);
+  }
   return wrap;
 }
 
-function renderGapDetail(gap) {
+/** One card: what the passage is, its documents with the relevant paragraphs highlighted, and a chat. */
+function renderFocus(focus) {
+  if (focus.id !== lastFocusId) { scrolledTo.clear(); lastFocusId = focus.id; }
+  const isGap = focus.kind !== 'supported';
   // The description and the chat share the column: while the description is showing, the chat is
   // just its input line; clicking into the chat expands it and folds the description away.
-  const box = el('div', { className: 'gap-detail has-desc' + (chatOpen.has(gap.id) ? ' chat-open' : '') });
-  const docId = state.gapDocId[gap.id] && gap.doc_ids.includes(state.gapDocId[gap.id])
-    ? state.gapDocId[gap.id] : gap.doc_ids[0];
+  const box = el('div', { className: 'gap-detail has-desc' + (chatOpen.has(focus.id) ? ' chat-open' : '') });
+  const docIds = focus.docIds.filter((id) => doc(id));
+  const docId = state.gapDocId[focus.id] && docIds.includes(state.gapDocId[focus.id]) ? state.gapDocId[focus.id] : docIds[0];
 
-  box.append(el('div', { className: 'gapcard' },
+  const back = () => { state.selectedGapId = null; state.selectedSupportId = null; changed('left', 'right'); };
+  box.append(el('div', { className: `gapcard v-${focus.kind}` },
     el('div', { className: 'gapcard-row' },
-      button('← All gaps', () => { state.selectedGapId = null; changed('left', 'right'); refreshMarksSelection(); }, 'link-btn'),
+      button(isGap ? '← All gaps' : '← All', back, 'link-btn'),
       el('span', { className: 'spacer' }),
-      button('Show in notes', () => scrollToGap(gap.id), 'link-btn'),
-      button('Not a gap', () => dismissGap(gap.id), 'link-btn', { title: 'Dismiss this highlight' }),
+      button('Show in notes', () => (isGap ? scrollToGap(focus.id) : scrollToSupport(focus.id)), 'link-btn'),
+      isGap ? button('Not a gap', () => dismissGap(focus.id), 'link-btn', { title: 'Dismiss this highlight. It stays off while that text is unchanged.' }) : null,
     ),
     el('div', { className: 'gapcard-title' },
-      el('span', { className: 'num', text: gap.n }),
-      el('span', { text: gap.title }),
-      el('span', { className: `sev sev-${gap.severity}`, text: gap.lens }),
+      el('span', { className: `num v-${focus.kind}`, text: isGap ? focus.n : '✓' }),
+      el('span', { text: isGap ? say(gapById(focus.id)?.title) : 'Supported by the documents' }),
+      el('span', { className: `verdict-pill v-${focus.kind}`, text: BASIS_LABEL[focus.basis] }),
       el('span', { className: 'spacer' }),
-      button('Show description ▾', () => setChatOpen(box, gap.id, false), 'link-btn gapcard-show', {
-        title: 'Show the AI description of this gap (folds the chat back to one line)',
+      button('Show description ▾', () => setChatOpen(box, focus.id, false), 'link-btn gapcard-show', {
+        title: 'Show the description (folds the chat back to one line)',
       }),
     ),
     el('div', { className: 'gapcard-desc' },
-      el('p', { className: 'gapcard-q' }, el('span', { className: 'ai-mark', text: '✦ ' }), gap.question),
-      gap.statusNote ? el('p', { className: 'gapcard-note', text: gap.statusNote }) : null,
+      isGap
+        ? el('p', { className: 'gapcard-q' }, el('span', { className: 'ai-mark', text: '✦ ' }), say(focus.question))
+        : el('p', { className: 'gapcard-q plain' }, `“${focus.quote}”`),
+      !isGap ? el('p', { className: 'gapcard-note', text: 'The highlighted paragraphs below state this plainly.' }) : null,
+      isGap ? renderFinding(focus) : null,
+      isGap ? renderAlsoSupported(focus) : renderAlsoFlagged(focus),
+      isGap && gapById(focus.id)?.statusNote ? el('p', { className: 'gapcard-note', text: say(gapById(focus.id).statusNote) }) : null,
     ),
   ));
 
-  const chips = el('div', { className: 'docchips', attrs: { role: 'tablist', 'aria-label': 'Documents for this gap' } },
-    el('span', { className: 'docchips-label', text: 'Read:' }));
-  for (const id of gap.doc_ids) {
-    const d = doc(id);
-    if (!d) continue;
-    chips.append(el('button', {
-      type: 'button',
-      className: 'docchip',
-      attrs: { 'aria-selected': String(id === docId), role: 'tab' },
-      onClick: () => { state.gapDocId[gap.id] = id; log('doc_opened', { docId: id, gapId: gap.id }); changed('right'); },
-    }, d.title));
+  if (docIds.length > 1 || !docIds.length) {
+    const chips = el('div', { className: 'docchips', attrs: { role: 'tablist', 'aria-label': 'Documents for this passage' } },
+      el('span', { className: 'docchips-label', text: 'Read:' }));
+    for (const id of docIds) {
+      chips.append(el('button', {
+        type: 'button',
+        className: 'docchip',
+        attrs: { 'aria-selected': String(id === docId), role: 'tab' },
+        onClick: () => { state.gapDocId[focus.id] = id; log('doc_opened', { docId: id, gapId: focus.id }); changed('right'); },
+      }, doc(id).title));
+    }
+    box.append(chips);
   }
-  box.append(chips);
-  box.append(renderDocPane(docId, gap));
+  if (docId) box.append(renderDocPane(docId, focus));
   return box;
+}
+
+const clip = (text, n = 60) => (text.length > n ? `${text.slice(0, n - 1).trimEnd()}…` : text);
+
+/**
+ * On a gap's card: the documents can support a passage and still leave a gap on it (a true claim
+ * can be incomplete). The gap wins the highlight, so say so here and link to the green card.
+ */
+function renderAlsoSupported(focus) {
+  const found = supportOverlapping(focus.id);
+  if (!found.length) return null;
+  const whole = found.some((f) => f.whole);
+  const box = el('div', { className: 'gapcard-also' },
+    el('span', { className: 'also-label', text: `✓ The documents also support ${whole ? 'this passage' : 'part of this passage'}: ` }));
+  for (const { entry } of found) {
+    box.append(button(`“${clip(entry.quote)}”`, () => selectSupport(entry.id), 'link-btn', { title: 'See where the documents support it' }));
+  }
+  return box;
+}
+
+/** On a green card: the gaps that sit on the same passage (the highlight in the notes belongs to them). */
+function renderAlsoFlagged(focus) {
+  const found = gapsOverlapping(focus.id);
+  if (!found.length) return null;
+  const box = el('div', { className: 'gapcard-also flagged' }, el('span', { className: 'also-label', text: 'This passage is also flagged: ' }));
+  for (const g of found) box.append(button(`${g.n}. ${clip(say(g.title), 50)}`, () => selectGap(g.id), 'link-btn'));
+  return box;
+}
+
+/**
+ * The explicit statement of what a red or amber highlight rests on. Red names the conflicting
+ * information and links to it; amber says "No reliable evidence", or what is balanced and where.
+ */
+function renderFinding(focus) {
+  // For "No reliable evidence" the finding is the phrase plus, after a colon, what the problem is.
+  const detail = focus.basis === 'no_reliable_evidence'
+    ? focus.finding.replace(/^no reliable evidence\s*:?\s*/i, '')
+    : focus.finding;
+  const box = el('div', { className: `gapcard-finding v-${focus.kind}` },
+    el('span', { className: 'finding-label', text: BASIS_LABEL[focus.basis] }),
+    detail ? el('span', { className: 'finding-text', text: `${focus.basis === 'no_reliable_evidence' ? ': ' : ' '}${say(detail)}` }) : null);
+  // The evidence, grouped by document: a short title and one small chip per paragraph.
+  const byDoc = new Map();
+  for (const c of focus.evidence) if (doc(c.docId)) byDoc.set(c.docId, [...(byDoc.get(c.docId) || []), c]);
+  if (byDoc.size) {
+    const refs = el('div', { className: 'finding-refs' });
+    for (const [docId, cites] of byDoc) {
+      const d = doc(docId);
+      const short = d.title.length > 34 ? `${d.title.slice(0, 33).trimEnd()}…` : d.title;
+      refs.append(el('span', { className: 'finding-doc' },
+        el('span', { className: 'finding-doc-title', text: short, title: d.title }),
+        ...cites.map((c) => button(`¶${c.paragraph}`, () => showEvidence(focus.id, c), 'cite', { title: `Go to ¶${c.paragraph} of “${d.title}”` }))));
+    }
+    box.append(refs);
+  }
+  return box;
+}
+
+/** Open the document an evidence reference points at and flash the paragraph. */
+function showEvidence(focusId, c) {
+  state.gapDocId[focusId] = c.docId;
+  log('evidence_opened', { gapId: focusId, docId: c.docId, paragraph: c.paragraph });
+  changed('right');
+  requestAnimationFrame(() => flashParagraph(c.paragraph, $('#src-body')));
 }
 
 /** Gaps whose chat is expanded (and description folded). Display state only; not saved. */
 const chatOpen = new Set();
 
-function setChatOpen(box, gapId, open) {
-  if (open) chatOpen.add(gapId); else chatOpen.delete(gapId);
+function setChatOpen(box, id, open) {
+  if (open) chatOpen.add(id); else chatOpen.delete(id);
   box.classList.toggle('chat-open', open);
   if (!open && box.contains(document.activeElement)) document.activeElement.blur();
   const msgs = $('.msgs', box);
   if (open && msgs) requestAnimationFrame(() => { msgs.scrollTop = msgs.scrollHeight; });
-}
-
-function refreshMarksSelection() {
-  for (const m of $$('#editor mark[data-gap]')) m.classList.toggle('selected', m.dataset.gap === state.selectedGapId);
 }
 
 // ================================================================== library
@@ -167,7 +285,7 @@ function renderLibrary() {
     const box = el('div', { className: 'gap-detail' });
     box.append(el('div', { className: 'gapcard-row lib-back' },
       button('← Library', () => { state.libraryDocId = null; changed('right'); }, 'link-btn'),
-      el('span', { className: 'muted small', text: 'Not linked to a gap · findings go to General' }),
+      el('span', { className: 'muted small', text: 'Not linked to a gap' }),
     ));
     box.append(renderDocPane(state.libraryDocId, null));
     return box;
@@ -225,32 +343,49 @@ function renderLibrary() {
 
 // ============================================================ doc + chat pane
 
-function renderDocPane(docId, gap) {
+function renderDocPane(docId, focus) {
   const d = doc(docId);
   const pane = el('div', { className: 'docpane' });
   if (!d) {
     pane.append(el('p', { className: 'muted', text: 'This document is not available to your role.' }));
     return pane;
   }
-  const key = threadKey({ gapId: gap?.id, docId });
+  const key = threadKey({ gapId: focus?.id, docId });
   const cited = new Set((state.threads[key] || []).flatMap((m) => m.cites || []));
+  // The paragraphs of this document that bear on the passage, shown in its colour.
+  const relevant = new Set((focus?.evidence || []).filter((c) => c.docId === docId).map((c) => c.paragraph));
 
   const scroll = el('div', { className: 'doc-scroll', tabIndex: 0, attrs: { 'aria-label': 'Document text' }, dataset: { scrollKey: `doc:${docId}` } });
   d.paragraphs.forEach((text, i) => {
     const n = i + 1;
-    scroll.append(el('div', { className: 'doc-p' + (cited.has(n) ? ' cited' : ''), id: `para-${n}` },
-      el('span', { className: 'pn', text: `¶${n}` }),
-      el('span', { className: text.includes(' | ') ? 'doc-row' : '', text }),
+    scroll.append(el('div', {
+      className: 'doc-p' + (cited.has(n) ? ' cited' : '') + (relevant.has(n) ? ` hl v-${focus.kind}` : ''),
+      id: `para-${n}`,
+    },
+    el('span', { className: 'pn', text: `¶${n}` }),
+    el('span', { className: text.includes(' | ') ? 'doc-row' : '', text }),
     ));
   });
+  // Open the document at its first relevant paragraph.
+  const scrollKey = `${focus?.id}:${docId}`;
+  if (relevant.size && !scrolledTo.has(scrollKey)) {
+    scrolledTo.add(scrollKey);
+    requestAnimationFrame(() => {
+      const first = $('.doc-p.hl', scroll);
+      if (first && scroll.isConnected) scroll.scrollTop = Math.max(0, first.offsetTop - 6);
+    });
+  }
   pane.append(el('section', { className: 'docbox' },
     el('header', { className: 'doc-head' },
       el('div', { className: 'doc-type', text: d.kind }),
       el('div', { className: 'doc-title', text: d.title }),
+      relevant.size
+        ? el('div', { className: `doc-hl-note v-${focus.kind}`, text: `${plural(relevant.size, ...(HIGHLIGHT_NOTE[focus.basis] || ['relevant paragraph']))} highlighted` })
+        : null,
     ),
     scroll,
   ));
-  pane.append(renderChat({ scope: 'doc', key, docId, gap }));
+  pane.append(renderChat({ scope: 'doc', key, docId, gap: focus }));
   return pane;
 }
 
@@ -258,7 +393,7 @@ function renderCaseChat() {
   const box = el('div', { className: 'casechat' });
   box.append(el('div', { className: 'intro compact' },
     el('h3', { text: 'Ask across all your documents' }),
-    el('p', { text: 'For questions that are not about one passage: answers cite paragraphs from any document you can see. Findings from here are saved as general insights.' }),
+    el('p', { text: 'For questions that are not about one passage: answers cite paragraphs from any document you can see.' }),
   ));
   box.append(renderChat({ scope: 'case', key: 'case' }));
   return box;
@@ -270,7 +405,7 @@ function renderChat(ctx) {
   const box = el('section', { className: 'chatbox' + (ctx.scope === 'case' ? ' tall' : ''), dataset: { key: ctx.key } });
   const label = ctx.scope === 'case'
     ? el('span', {}, el('b', { text: 'Case chat' }), ' · all documents')
-    : el('span', {}, el('b', { text: 'Rabbit Hole' }), ' · this document only', ctx.gap ? ` · gap ${ctx.gap.n}` : '');
+    : el('span', {}, el('b', { text: 'Rabbit Hole' }), ' · this document only');
   box.append(el('div', { className: 'chat-head' }, label));
   box.append(el('div', { className: 'msgs', attrs: { 'aria-live': 'polite' } }));
   box.append(el('div', { className: 'chips' }));
@@ -325,7 +460,7 @@ function fillChat(box, ctx) {
   const askedText = new Set(msgs.filter((m) => m.role === 'user').map((m) => m.text.toLowerCase()));
   const last = [...msgs].reverse().find((m) => m.role === 'assistant' && !m.pending);
   const suggestions = engine.suggestionsForCase(asked).map((s) => s.q);
-  const follow = (last?.followUps || []);
+  const follow = (last?.followUps || []).map(say);
   for (const q of [...follow, ...suggestions].filter((q) => !askedText.has(q.toLowerCase())).slice(0, 4)) {
     chipsEl.append(button(q, () => ask(ctx, q)));
   }
@@ -343,7 +478,7 @@ function renderMessage(m, ctx) {
     node.append(el('span', { text: `Something went wrong: ${m.error}` }));
     return node;
   }
-  node.append(el('div', { className: 'msg-text', text: m.text }));
+  node.append(el('div', { className: 'msg-text', text: say(m.text) }));
 
   if (m.cites?.length) {
     const cs = el('div', { className: 'cites' }, 'Source: ');
@@ -359,46 +494,7 @@ function renderMessage(m, ctx) {
     }
     node.append(cs);
   }
-  const onBoard = m.insightId && state.insights.some((i) => i.id === m.insightId);
-  if (m.keyFinding) {
-    node.append(el('div', { className: 'kf' },
-      el('div', { className: 'label', text: 'Key finding' }),
-      el('div', { text: m.keyFinding }),
-      onBoard
-        ? el('div', { className: 'kf-act', text: '✓ On your synthesis board' })
-        : button('Save to board', () => saveFinding(m, ctx), 'pin-btn'),
-    ));
-  } else if ((m.cites?.length || m.citations?.length) && findingText(m)) {
-    // No key finding (e.g. passage search): the writer can still keep the answer.
-    node.append(onBoard
-      ? el('div', { className: 'kf-act', text: '✓ On your synthesis board' })
-      : button('Save to board', () => saveFinding(m, ctx), 'pin-btn plain'));
-  }
   return node;
-}
-
-/** What gets saved for an answer: its key finding, else the best passage or the answer itself. */
-function findingText(m) {
-  if (m.keyFinding) return m.keyFinding;
-  const lines = (m.text || '').split('\n').map((l) => l.trim()).filter(Boolean);
-  let text = m.passagesOnly && lines.length > 1 ? lines[1] : lines.join(' ');
-  // Passage lines read "¶6 text…" or "Title ¶6: text…"; the source label already names the paragraph.
-  if (m.passagesOnly) text = text.replace(/^(.*?¶\d+:?\s*)/, '');
-  return text.length > 320 ? `${text.slice(0, 317)}…` : text;
-}
-
-function originFor(m, ctx) {
-  return ctx.scope === 'case'
-    ? { type: 'case-chat', citations: m.citations || [], threadKey: ctx.key }
-    : { type: 'doc-chat', docId: ctx.docId, cites: m.cites || [], threadKey: ctx.key };
-}
-
-function saveFinding(m, ctx, how = 'pin') {
-  if (m.insightId && state.insights.some((i) => i.id === m.insightId)) return;
-  const ins = addInsight({ text: findingText(m), author: 'ai', origin: { ...originFor(m, ctx), how }, gapId: ctx.gap?.id || null });
-  m.insightId = ins.id;
-  refreshThread(ctx.key);
-  changed('left');
 }
 
 async function ask(ctx, question) {
@@ -419,20 +515,29 @@ async function ask(ctx, question) {
       text: r.text,
       cites: r.cites || [],
       citations: r.citations || [],
-      keyFinding: r.keyFinding || null,
       passagesOnly: Boolean(r.passagesOnly),
       followUps: r.followUps || [],
       qaId: r.qaId || null,
     });
-    log('answer_received', { scope: ctx.scope, qaId: r.qaId || null, hasFinding: Boolean(r.keyFinding) });
-    if (r.keyFinding) saveFinding(pending, ctx, 'auto');
+    log('answer_received', { scope: ctx.scope, qaId: r.qaId || null });
+    // What the answer established goes to the worksheet (in the background, grounded in what it cites).
+    if (!r.passagesOnly) {
+      feedWorksheet([{
+        kind: 'answer',
+        question,
+        text: r.text,
+        citations: ctx.scope === 'case'
+          ? (r.citations || [])
+          : (r.cites || []).map((n) => ({ docId: ctx.docId, paragraph: n })),
+      }]);
+    }
   } catch (err) {
     pending.pending = false;
     pending.error = err.message;
     log('error', { where: 'chat', message: err.message });
   }
   refreshThread(ctx.key);
-  changed('left');
+  changed('leftStale');
 }
 
 // ================================================================ navigation
@@ -452,31 +557,4 @@ export function openInLibrary(docId, paragraph) {
   log('doc_opened', { docId, gapId: null, via: 'citation' });
   changed('right');
   if (paragraph) requestAnimationFrame(() => flashParagraph(paragraph, $('#src-body')));
-}
-
-/** Open the chat a saved insight came from. */
-export function openOrigin(insight) {
-  const o = insight.origin || {};
-  if (o.type === 'case-chat') {
-    state.rightTab = 'ask';
-    changed('right');
-    return;
-  }
-  if (o.type === 'doc-chat' && o.docId) {
-    const [gapPart] = (o.threadKey || '').split('::');
-    const gap = gapPart && gapPart !== 'library' ? gapById(gapPart) : null;
-    if (gap && gap.status === 'open') {
-      state.rightTab = 'gaps';
-      state.selectedGapId = gap.id;
-      state.gapDocId[gap.id] = o.docId;
-      changed('left', 'right');
-    } else {
-      // Gap closed or library chat: show the document in the library.
-      state.rightTab = 'library';
-      state.libraryDocId = o.docId;
-      changed('right');
-    }
-    const n = o.cites?.[0];
-    if (n) requestAnimationFrame(() => flashParagraph(n, $('#src-body')));
-  }
 }

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from ..llm import LLMClient
 from ..schemas import Case, GapRef, RecheckResult, Role
-from .common import PRINCIPLES, role_header, similarity
+from .common import PRINCIPLES, humanize_ids, role_header, similarity
 
 SYSTEM = (
     PRINCIPLES
@@ -39,9 +39,10 @@ def recheck(
         + (f"\nQuestion raised: {gap.question}" if gap.question else "")
         + f"\n\nRevised passage:\n<revised>{revised or '(deleted)'}</revised>"
     )
-    return llm.parse(
+    result = llm.parse(
         task="recheck",
         system=SYSTEM,
         messages=[{"role": "user", "content": msg}],
         output_format=RecheckResult,
     )
+    return result.model_copy(update={"explanation": humanize_ids(result.explanation, case.visible_documents(role.id))})

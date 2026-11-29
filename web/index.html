@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sparring Partner</title>
-<meta name="description" content="Prepare for a negotiation: write your own strategy, examine the passages that need another look against the case documents, and collect evidence-grounded insights.">
+<meta name="description" content="Prepare for a negotiation: write your own strategy and check each passage against the case documents. Green is supported, red contradicted, amber uncertain.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%235b45c9'/%3E%3Cpath d='M9 22l7-12 7 12' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/app.css?v=0.3.2">
+<link rel="stylesheet" href="css/app.css?v=0.4.0">
 </head>
 <body class="loading">
 
@@ -48,11 +48,13 @@
         <div class="col-title" id="ai-title"><span class="col-icon" aria-hidden="true">✦</span> AI-Synthesis</div>
         <button type="button" class="collapse-btn" data-collapse="ai" aria-controls="col-ai" title="Collapse panel" aria-label="Collapse AI-Synthesis">‹</button>
       </div>
-      <div class="col-sub">What you collect along the way. Every item shows its source.</div>
-      <div class="tabs" id="ai-tabs" role="tablist"></div>
+      <div class="col-sub">A worksheet that fills in as you work. Every entry shows its source.</div>
     </div>
     <div class="col-body" id="ai-body"></div>
   </section>
+
+  <div class="resizer" id="resize-ai" role="separator" aria-orientation="vertical" tabindex="0"
+       aria-label="Resize AI-Synthesis and Your strategy notes" title="Drag to resize · double-click to reset"></div>
 
   <!-- CENTER: Human only -->
   <section class="col col-human" aria-labelledby="human-title">
@@ -60,15 +62,20 @@
       <div class="col-title-row">
         <div>
           <div class="col-title" id="human-title"><span class="col-icon" aria-hidden="true">✎</span> Your strategy notes</div>
-          <div class="col-sub">Only you write here. The AI never edits this space; it only highlights passages worth a second look.</div>
+          <div class="col-sub">Only you write here; the AI only highlights.
+            <span class="legend"><i class="dot sup"></i>supported <i class="dot con"></i>contradicted or incomplete <i class="dot unc"></i>uncertain</span></div>
         </div>
-        <button type="button" class="btn-primary" id="find-gaps" title="Flag passages worth a second look, and re-check the ones you edited (Ctrl/⌘ + Enter)">Find gaps</button>
+        <button type="button" class="btn-primary" id="find-gaps" title="Flag passages worth a second look, and re-analyse the ones you edited (Ctrl/⌘ + Enter)">Find gaps</button>
       </div>
       <div class="status" id="status" role="status" aria-live="polite"></div>
     </div>
     <div class="brief" id="role-brief">
       <button type="button" class="brief-toggle" id="brief-toggle" aria-expanded="false" aria-controls="role-brief-body">
-        <span>Your role: <b id="role-brief-title"></b></span><span class="chev" aria-hidden="true">▾</span>
+        <span class="brief-roles">
+          <span>Your role: <b id="role-brief-title"></b></span>
+          <span class="brief-partner" id="role-brief-partner-row" hidden>Negotiating with: <b id="role-brief-partner"></b></span>
+        </span>
+        <span class="chev" aria-hidden="true">▾</span>
       </button>
       <div class="brief-body" id="role-brief-body">
         <p id="role-brief-text"></p>
@@ -81,9 +88,12 @@
     <div class="editor-wrap">
       <div class="editor" id="editor" contenteditable="true" spellcheck="true"
            role="textbox" aria-multiline="true" aria-label="Your strategy notes"
-           data-placeholder="Start with your own notes on this case: what you want, what worries you, what you think the other side will do. Rough is fine. If you need a starting point, read your role and the suggested documents above. When you have something down, press Find gaps."></div>
+           data-placeholder="Answer the questions above in your own words. Rough is fine. If you need a starting point, read your role and the suggested documents above. When you have something down, press Find gaps."></div>
     </div>
   </section>
+
+  <div class="resizer" id="resize-src" role="separator" aria-orientation="vertical" tabindex="0"
+       aria-label="Resize Your strategy notes and Source Documents" title="Drag to resize · double-click to reset"></div>
 
   <!-- RIGHT: Source documents -->
   <section class="col col-src" id="col-src" aria-labelledby="src-title">
@@ -105,11 +115,11 @@
     <h2>How Sparring Partner works</h2>
     <p>Sparring Partner helps you understand a negotiation case and test your own reasoning against it. It does not write your strategy for you.</p>
     <ol>
-      <li><b>Write</b> in Your strategy notes (middle), in your own words, as rough as you like. The AI never edits this space.</li>
-      <li><b>Find gaps.</b> Press the button and passages that rest on an assumption the case documents call into question get highlighted, each with a question rather than a verdict.</li>
-      <li><b>Investigate</b> in Source Documents (right). Click a highlight to open the documents behind it, each with its own chat. You can also browse the whole library or ask across all documents.</li>
-      <li><b>Collect</b> in AI-Synthesis (left). Each gap gets a section there, and findings from the chats are saved under it automatically (or after you confirm), each labelled with its source. Add your own notes too. The structured view restates your notes in negotiation terms.</li>
-      <li><b>Revise.</b> Rewrite a highlighted passage and press “Find gaps” again. Highlights you have dealt with clear; any new ones appear.</li>
+      <li><b>Write</b> in Your strategy notes (middle), in your own words, as rough as you like. Start from the three questions. The AI never edits this space.</li>
+      <li><b>Find gaps.</b> Press the button and your notes are read against the case documents. <b class="c-sup">Green</b> passages are supported by the documents, <b class="c-con">red</b> ones have a problem: the documents conflict with them (<i>conflicting information</i>) or show that the analysis leaves something out (<i>incomplete analysis</i>), and <b class="c-unc">amber</b> ones are uncertain: there is no reliable evidence either way, or it is genuinely balanced. Red and amber come with a question rather than a verdict.</li>
+      <li><b>Investigate</b> in Source Documents (right). Click a highlight and its documents open with the relevant paragraphs highlighted, each with its own chat. A green passage shows where the support is. You can also browse the whole library or ask across all documents.</li>
+      <li><b>Revise.</b> Rewrite a highlighted passage and press “Find gaps” again. The edited passage is analysed afresh: it gets a new card if it is still a problem, and its highlight disappears if it is not. Highlights you have deleted disappear too. “Not a gap” is remembered for as long as that text stays as it is.</li>
+      <li><b>The worksheet</b> (left) fills in by itself as you chat with the documents and as passages of your notes are confirmed. Every entry shows where it came from and links to the paragraphs it rests on; you can edit or delete it.</li>
     </ol>
     <p class="muted"><b>Scripted demo</b> uses prepared answers for one scenario (Qiso, as the Mayor) and passage search elsewhere. <b>Live</b> uses a language model through the Python server and works on any case and any notes.</p>
     <div class="dialog-actions"><button class="btn-primary" value="close">Got it</button></div>
@@ -120,7 +130,7 @@
   Sparring Partner did not finish loading. Your browser may be using an outdated copy of the app:
   press <b>Ctrl + Shift + R</b> (<b>⌘ + Shift + R</b> on a Mac) to reload it.
 </div>
-<script type="module" src="js/main.js?v=0.3.2"></script>
+<script type="module" src="js/main.js?v=0.4.0"></script>
 <script>
   // If the app's scripts never start (old cached copies, blocked files), say so instead of a faded page.
   // A slow but working load is not an error: the app sets __spBooted as soon as its code runs.

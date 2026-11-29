@@ -1,30 +1,42 @@
 // Entry point: picks the case, role and mode, loads data, wires the columns.
 
-import { demoScripts, detectBackend, hasBackend, hasModel, listCases, loadCase, loadDemoScript, modelName } from './api.js?v=0.3.2';
-import { initEditor, loadNotes, readNotes, refreshPlaceholder, setStatus, syncMarks } from './editor.js?v=0.3.2';
-import { initSources, openInLibrary, renderSources } from './sources.js?v=0.3.2';
+import { demoScripts, detectBackend, hasBackend, hasModel, listCases, loadCase, loadDemoScript, modelName } from './api.js?v=0.4.0';
+import { initEditor, loadNotes, readNotes, refreshPlaceholder, setStatus, syncMarks } from './editor.js?v=0.4.0';
+import { initSources, openInLibrary, renderSources } from './sources.js?v=0.4.0';
 import {
   changed, exportSession, log, registerRenderer, resetSession, restore, save, state,
-} from './store.js?v=0.3.2';
-import { initSynthesis, renderStale, renderSynthesis } from './synthesis.js?v=0.3.2';
-import { $, $$, download, el } from './util.js?v=0.3.2';
+} from './store.js?v=0.4.0';
+import { initSynthesis, renderSynthesis } from './synthesis.js?v=0.4.0';
+import { $, $$, download, el } from './util.js?v=0.4.0';
 
 function selectGap(id) {
   const gap = state.gaps.find((g) => g.id === id);
-  if (!gap || gap.status !== 'open') return;
+  if (!gap) return;
   state.selectedGapId = id;
+  state.selectedSupportId = null;
   state.rightTab = 'gaps';
-  state.expanded[id] = true;
   syncMarks();
-  log('gap_selected', { gapId: id, n: gap.n });
+  log('gap_selected', { gapId: id, n: gap.n, verdict: gap.verdict });
   setBriefOpen(false); // the role brief has done its job once work starts
-  changed('left', 'right');
+  changed('right');
+  reveal('src');
+}
+
+/** A green passage: show where the documents support it. */
+function selectSupport(id) {
+  if (!state.supported.some((s) => s.id === id)) return;
+  state.selectedSupportId = id;
+  state.selectedGapId = null;
+  state.rightTab = 'gaps';
+  syncMarks();
+  log('support_selected', { supportId: id });
+  setBriefOpen(false);
+  changed('right');
   reveal('src');
 }
 
 registerRenderer('left', renderSynthesis);
 registerRenderer('right', renderSources);
-registerRenderer('leftStale', renderStale);
 
 // ------------------------------------------------------- collapsible panels
 
@@ -37,12 +49,18 @@ function applyLayout(layout) {
     const collapsed = Boolean(layout[side]);
     $('#app').classList.toggle(`${side}-collapsed`, collapsed);
     $(`#col-${side}`).classList.toggle('collapsed', collapsed);
+    $(`#resize-${side}`).classList.toggle('inactive', collapsed); // nothing to resize beside a collapsed panel
     for (const btn of $$(`[data-collapse="${side}"]`)) btn.setAttribute('aria-expanded', String(!collapsed));
   }
+  applyWidths();
 }
 
 function readLayout() {
   try { return JSON.parse(localStorage.getItem(LAYOUT_KEY)) || {}; } catch { return {}; }
+}
+
+function saveLayout() {
+  try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch { /* ignore */ }
 }
 
 let layout = {};
@@ -52,9 +70,98 @@ function setCollapsed(side, collapsed, { focus = false } = {}) {
   layout = { ...layout, [side]: collapsed };
   applyLayout(layout);
   log('layout', { panel: side, collapsed });
-  try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch { /* ignore */ }
+  saveLayout();
   // Keep keyboard focus on the visible counterpart of the control that was used.
   if (focus) $(collapsed ? `#col-${side} .rail` : `#col-${side} .collapse-btn`)?.focus();
+}
+
+// ------------------------------------------------------- resizable columns
+//
+// The two drag handles sit between the columns. Dragging one moves the border between its two
+// neighbours; the third column keeps its width. Widths are kept as proportions (fr units), so the
+// layout still scales with the window, and are remembered in the browser.
+
+const MIN_WIDTH = { ai: 220, mid: 320, src: 240 };
+const FALLBACK_WIDTH = { ai: 300, mid: 520, src: 420 }; // stand-ins for a collapsed panel's width
+const HANDLE_PX = 8;
+const COLS = { ai: '#col-ai', mid: '.col-human', src: '#col-src' };
+
+/** Put the saved widths into the grid. Without saved widths the stylesheet's defaults apply. */
+function applyWidths() {
+  const app = $('#app');
+  const w = layout.widths;
+  if (STACKED.matches || !w) { app.style.gridTemplateColumns = ''; return; }
+  const side = (k) => (layout[k] ? '44px' : `minmax(${MIN_WIDTH[k]}px, ${w[k]}fr)`);
+  app.style.gridTemplateColumns = `${side('ai')} ${HANDLE_PX}px minmax(${MIN_WIDTH.mid}px, ${w.mid}fr) ${HANDLE_PX}px ${side('src')}`;
+}
+
+/** Current pixel widths of the three columns (a collapsed panel keeps its remembered width). */
+function measureColumns() {
+  const out = {};
+  for (const [k, sel] of Object.entries(COLS)) {
+    out[k] = (k !== 'mid' && layout[k]) ? (layout.widths?.[k] ?? FALLBACK_WIDTH[k]) : $(sel).getBoundingClientRect().width;
+  }
+  return out;
+}
+
+/** Widths after moving the border of `handle` by `dx` pixels, from the widths at the start. */
+function dragged(handle, dx, base) {
+  const [grow, shrink] = handle === 'ai' ? ['ai', 'mid'] : ['mid', 'src'];
+  const total = base[grow] + base[shrink];
+  const next = Math.max(MIN_WIDTH[grow], Math.min(total - MIN_WIDTH[shrink], base[grow] + dx));
+  return { ...base, [grow]: next, [shrink]: total - next };
+}
+
+function setWidths(widths) {
+  layout = { ...layout, widths: Object.fromEntries(Object.entries(widths).map(([k, v]) => [k, Math.round(v * 10) / 10])) };
+  applyWidths();
+}
+
+function wireResizers() {
+  for (const handle of ['ai', 'src']) {
+    const bar = $(`#resize-${handle}`);
+    let start = null;
+    bar.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || STACKED.matches) return;
+      e.preventDefault();
+      try { bar.setPointerCapture(e.pointerId); } catch { /* no active pointer (synthetic event) */ }
+      start = { x: e.clientX, base: measureColumns() };
+      bar.classList.add('dragging');
+      $('#app').classList.add('resizing');
+      document.body.classList.add('resizing-cols');
+    });
+    bar.addEventListener('pointermove', (e) => {
+      if (start) setWidths(dragged(handle, e.clientX - start.x, start.base));
+    });
+    const finish = () => {
+      if (!start) return;
+      start = null;
+      bar.classList.remove('dragging');
+      $('#app').classList.remove('resizing');
+      document.body.classList.remove('resizing-cols');
+      log('layout', { resized: handle, widths: layout.widths });
+      saveLayout();
+    };
+    bar.addEventListener('pointerup', finish);
+    bar.addEventListener('pointercancel', finish);
+    // Keyboard: arrows move the border (Shift for bigger steps).
+    bar.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const step = (e.shiftKey ? 96 : 24) * (e.key === 'ArrowLeft' ? -1 : 1);
+      setWidths(dragged(handle, step, measureColumns()));
+      saveLayout();
+    });
+    // Double-click: back to the default proportions.
+    bar.addEventListener('dblclick', () => {
+      const { widths, ...rest } = layout;
+      layout = rest;
+      applyWidths();
+      log('layout', { resized: handle, reset: true });
+      saveLayout();
+    });
+  }
+  STACKED.addEventListener('change', applyWidths);
 }
 
 /** Make sure a side panel is visible (expanded, and on screen when panels are stacked). */
@@ -65,7 +172,12 @@ function reveal(side) {
 
 function wireLayout() {
   layout = readLayout();
+  // Saved widths are applied without the grid's transition, so the page does not animate into place on load.
+  const app = $('#app');
+  app.classList.add('resizing');
   applyLayout(layout);
+  wireResizers();
+  requestAnimationFrame(() => requestAnimationFrame(() => app.classList.remove('resizing')));
   for (const btn of $$('[data-collapse]')) {
     btn.addEventListener('click', () => setCollapsed(btn.dataset.collapse, !layout[btn.dataset.collapse], { focus: true }));
   }
@@ -73,12 +185,19 @@ function wireLayout() {
 
 // ------------------------------------------------------------------ routing
 
+/**
+ * For now the app opens straight into one negotiation, with no start screen, no case menu and no
+ * Live/Demo toggle. Set this to null to bring the case picker back (everything it needs is still here).
+ */
+const FIXED_START = { caseId: 'alpha-camp', roleId: 'fwb' };
+
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1));
   return { caseId: p.get('case'), roleId: p.get('role'), mode: p.get('mode') };
 }
 
 function writeHash() {
+  if (FIXED_START) return; // one fixed case: nothing to put in the address
   const p = new URLSearchParams({ case: state.caseId, role: state.roleId, mode: state.mode });
   history.replaceState(null, '', `#${p}`);
 }
@@ -153,6 +272,8 @@ async function loadSession({ caseId, roleId, mode }, { saveCurrent = true } = {}
   if (!restored) log('session_started', { caseId, roleId: data.role.id, mode: state.mode });
 
   $('#role-brief-title').textContent = `${data.role.name}`;
+  $('#role-brief-partner').textContent = data.role.counterpart || '';
+  $('#role-brief-partner-row').hidden = !data.role.counterpart;
   $('#role-brief-text').textContent = data.role.brief;
   renderStartHere(data);
   // Newcomers see the brief and the reading list; once gaps are found it makes room for the notes.
@@ -163,7 +284,7 @@ async function loadSession({ caseId, roleId, mode }, { saveCurrent = true } = {}
   renderTopbar();
   renderSynthesis();
   renderSources();
-  if (restored && (state.gapsChecked || state.insights.length)) setStatus('Session restored', 'ok');
+  if (restored && (state.gapsChecked || state.worksheet.length)) setStatus('Session restored', 'ok');
   document.body.classList.remove('loading');
 }
 
@@ -228,6 +349,7 @@ async function openCase(caseId, roleId, { push = true, mode = state.mode || 'dem
 
 /** Back/forward and edited links: show whatever the address now says. */
 function followAddress() {
+  if (FIXED_START) return; // the address carries nothing to follow
   const wanted = readHash();
   const c = cases.find((x) => x.id === wanted.caseId);
   if (!c) { if (!document.body.classList.contains('at-home')) showHome({ push: false }); return; }
@@ -261,7 +383,7 @@ function wireTopbar() {
     if (state.mode !== 'live' && hasModel()) loadSession({ caseId: state.caseId, roleId: state.roleId, mode: 'live' });
   });
   $('#reset').addEventListener('click', () => {
-    if (!confirm('Start over? This clears your notes, chats and saved insights for this case and role.')) return;
+    if (!confirm('Start over? This clears your notes and chats for this case and role.')) return;
     log('session_reset');
     resetSession({ clearStorage: true });
     loadSession({ caseId: state.caseId, roleId: state.roleId, mode: state.mode }, { saveCurrent: false });
@@ -273,7 +395,7 @@ function wireTopbar() {
     download(`sparring-partner-${state.caseId}-${state.roleId}-${stamp}.json`, JSON.stringify(data, null, 2));
   });
   $('#help').addEventListener('click', () => $('#help-dialog').showModal());
-  $('#home-link').addEventListener('click', () => showHome());
+  $('#home-link').addEventListener('click', () => { if (!FIXED_START) showHome(); });
   window.addEventListener('popstate', followAddress);
   $('#brief-toggle').addEventListener('click', () => setBriefOpen(!$('#role-brief').hasAttribute('open')));
   window.addEventListener('beforeunload', save);
@@ -283,9 +405,9 @@ function wireTopbar() {
 
 async function boot() {
   window.__spBooted = true;
-  initEditor({ selectGap, firstGaps: () => setBriefOpen(false) });
-  initSources({ selectGap });
-  initSynthesis({ selectGap });
+  initEditor({ selectGap, selectSupport, firstGaps: () => setBriefOpen(false) });
+  initSources({ selectGap, selectSupport });
+  initSynthesis({ openDoc: (docId, paragraph) => { openInLibrary(docId, paragraph); reveal('src'); } });
   wireTopbar();
   wireLayout();
 
@@ -297,6 +419,19 @@ async function boot() {
     return;
   }
   if (!cases.length) { showFatal('No cases have been built yet.'); return; }
+
+  // One fixed negotiation: straight in, no start screen. Live whenever a model is configured; without
+  // one the app still works as passage search over the documents.
+  const fixed = FIXED_START && cases.find((c) => c.id === FIXED_START.caseId);
+  if (fixed) {
+    document.body.classList.add('fixed-start');
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search); // an old link to another case means nothing now
+    const role = fixed.roles.find((r) => r.id === FIXED_START.roleId) || fixed.roles[0];
+    await loadSession({ caseId: fixed.id, roleId: role.id, mode: hasModel() ? 'live' : 'demo' });
+    refreshPlaceholder();
+    welcomeOnce();
+    return;
+  }
 
   // A link with a case in it opens that case; otherwise start on the case list.
   const wanted = readHash();

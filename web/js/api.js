@@ -44,7 +44,7 @@ export async function loadCase(caseId, roleId) {
     title: full.title,
     summary: full.summary,
     role,
-    roles: full.roles.map((r) => ({ id: r.id, name: r.name })),
+    roles: full.roles.map((r) => ({ id: r.id, name: r.name, side: r.side || '' })),
     documents: full.documents.filter((d) => d.visible_to.includes(role.id)),
   };
 }
@@ -89,6 +89,6 @@ export const api = {
   supported: (b) => post('supported', b),
   docChat: (b) => post('chat/document', b),
   caseChat: (b) => post('chat/case', b),
-  structure: (b) => post('structure', b),
+  worksheet: (b) => post('worksheet', b),
   recheck: (b) => post('recheck', b),
 };

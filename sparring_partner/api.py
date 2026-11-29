@@ -35,6 +35,8 @@ from .schemas import (
     StructuredView,
     StructureRequest,
     SupportedPassage,
+    WorksheetNote,
+    WorksheetRequest,
 )
 
 log = logging.getLogger("sparring_partner")
@@ -106,7 +108,7 @@ def case_for_role(case_id: str, role: str) -> dict:
 @app.post("/api/gaps", response_model=list[Gap])
 def gaps(req: GapsRequest) -> list[Gap]:
     case, role = _case_and_role(req.case_id, req.role_id)
-    return agents.find_gaps(get_client(), case, role, req.notes, req.max_gaps)
+    return agents.find_gaps(get_client(), case, role, req.notes, req.max_gaps, req.ignore)
 
 
 @app.post("/api/supported", response_model=list[SupportedPassage])
@@ -136,6 +138,13 @@ def chat_case(req: CaseChatRequest) -> CaseAnswer:
 def structure(req: StructureRequest) -> StructuredView:
     case, role = _case_and_role(req.case_id, req.role_id)
     return agents.structure(get_client(), case, role, req.notes, req.insights)
+
+
+@app.post("/api/worksheet", response_model=list[WorksheetNote])
+def worksheet(req: WorksheetRequest) -> list[WorksheetNote]:
+    """New entries for the negotiation worksheet from new material (empty without a model)."""
+    case, role = _case_and_role(req.case_id, req.role_id)
+    return agents.update_worksheet(get_client(), case, role, req.existing, req.material)
 
 
 @app.post("/api/recheck", response_model=RecheckResult)

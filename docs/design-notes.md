@@ -91,6 +91,69 @@ dismissed is never raised again; dismissed gaps can be reopened.
 fallbacks, an information barrier between roles, session export and an
 interaction log for studies, tests and CI.
 
+## Version 3: what changed and why
+
+- **Three kinds of judgement, three colours.** The interface used to show gaps
+  (amber) and, separately, passages the documents confirm (green). A gap is now
+  either *contradicted* (red: a document says otherwise) or *uncertain* (amber:
+  the documents are silent, mixed or one-sided), so the colour tells the
+  negotiator what kind of second look is needed.
+- **Red and amber say what they rest on.** The line between them is which way the
+  evidence points: red when reliable documents weigh against the passage (even in
+  part), amber only when there is no reliable basis either way. Each gap states this
+  in its `basis` and `finding`: red names the conflicting information and links to
+  its paragraphs; amber says exactly "No reliable evidence", or names what is
+  genuinely balanced and links to both sides. The server downgrades any claim its
+  evidence cannot back.
+- **Edited highlights are re-analysed, not just re-checked.** A separate yes/no re-check that
+  never saw the documents could only ask whether a rewritten claim hedged itself, so a
+  reworded claim never cleared its gap, and the card (question, colour, "No reliable
+  evidence") stayed frozen at what it said when the gap was created. Now the fresh analysis
+  decides: it refreshes the card if it raises the passage again, and the gap clears if it
+  does not. The cap of four gaps per run is gone.
+- **Documents are named by title.** Raw ids such as `contact-note-3` never reach the screen:
+  the model is told to use titles, and any id that still appears in its text is replaced.
+- **The synthesis column is a worksheet that fills itself.** It has three tabs (sides and needs,
+  agreement and conflict, deal options) laid out as cards per side. Nobody asks for it: after each chat
+  answer, and when passages of the notes are confirmed by the documents, the new material is filed
+  under the right section and side, each entry with its source paragraphs, labelled as AI, and editable.
+  It replaces the structured view, which reorganised the notes on demand; the worksheet is built from
+  what the documents establish instead. Two sides only for now (the other parties appear in the text
+  of entries).
+- **One negotiation, straight in.** The app opens directly into the FWB delegate case in Live mode (no
+  start screen, case menu or mode toggle); one constant brings them back.
+- **Greens last, and gaps and greens coexist.** A green stays until its text is edited (it used
+  to be rebuilt on every press, so it flickered with the support finder's variation, and a failed
+  request wiped them all). When a gap lands on a green passage, the gap keeps the highlight and
+  the green is kept in the list and referenced from the gap's card; only an amber "No reliable
+  evidence" gap on a supported passage is dropped.
+- **Specific highlights.** Each highlight covers only the part of a sentence the issue is
+  about; separate issues in one sentence get separate, nested highlights. "No reliable
+  evidence" now says what the problem is (silent, or the only source is an unverified chat).
+- **Two kinds of red.** *Conflicting information* (a document says otherwise) and
+  *incomplete analysis* (nothing contradicts the passage, but the documents show it
+  leaves out something that matters). Both are red because both mean the plan needs
+  work; the label says which.
+- **The Rabbit Hole sees the card.** A document chat opened from a gap or a green
+  passage receives the whole card and the notes, not just the question.
+- **Show the evidence in the document.** Every document that opens on the right
+  has the paragraphs that bear on the passage highlighted in its colour, and
+  opens at the first of them. A green passage gets its own card showing where
+  the support is, with the same per-document chat.
+- **Dealt-with gaps disappear.** Resolved, deleted and dismissed gaps are removed
+  from the list and the notes rather than shown as "completed". Only the text of
+  dismissed passages is remembered, so unchanged text is not flagged again.
+- **Synthesis board removed for now.** The AI-Synthesis column keeps only the
+  structured view. Chat answers are no longer saved automatically; the board's
+  role in the design (a place to collect findings) is an open question again.
+- **Prompts rewritten around interests and pressures** (*What are my core
+  interests and pressures (and why)?*, *What are the other side's interests and
+  pressures? What makes me believe that?*, *How do I move forward? Why do I
+  think that may work?*), each asking for a reason, to put assumptions on the page.
+- **Plain-text notes.** Bold is reserved for the three questions; Enter is one
+  new line; styling that the browser copies onto text typed over a highlight is
+  stripped, so a highlight that has gone leaves nothing behind.
+
 ## Open questions
 
 - **Argument map.** Visualising the strategy as an argument map (with

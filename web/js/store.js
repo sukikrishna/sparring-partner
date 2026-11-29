@@ -1,7 +1,7 @@
 // Application state, persistence (per case/role/mode in localStorage) and the
 // interaction event log used for exports and user studies.
 
-import { uid } from './util.js?v=0.3.2';
+import { uid } from './util.js?v=0.4.0';
 
 const VERSION = 2;
 
@@ -21,35 +21,39 @@ export const state = {
   notesHTML: '',
   notesCheckedText: '',
 
-  // gaps
-  gaps: [], // {id, n, quote, title, question, assumption, lens, doc_ids, severity, status, statusNote}
-  gapCounter: 0,
+  // gaps: only the ones still open. Addressed, deleted or dismissed gaps are removed, not archived.
+  gaps: [], // {id, n, quote, title, question, assumption, lens, verdict, doc_ids, evidence, severity, statusNote}
   gapsChecked: false,
   selectedGapId: null,
+  // passages of the notes the documents confirm (green): {id, quote, citations: [{docId, paragraph}]}
+  supported: [],
+  selectedSupportId: null,
+  // passages the writer marked "not a gap" (or revised until they were fine): {text, how, at}.
+  // Kept only so that "Find gaps" does not raise unchanged text again.
+  ignored: [],
 
   // right column
   rightTab: 'gaps', // 'gaps' | 'library' | 'ask'
   libraryDocId: null,
-  gapDocId: {}, // gapId -> docId currently open for that gap
+  gapDocId: {}, // gap or supported-passage id -> docId currently open for it
   libraryFilter: '',
 
-  // chats: threadKey -> [{id, role, text, cites, citations, keyFinding, followUps, insightId, pending, error}]
+  // chats: threadKey -> [{id, role, text, cites, citations, followUps, pending, error}]
   threads: {},
 
-  // synthesis board
-  insights: [], // {id, text, author:'human'|'ai', origin:{type, docId, cites, citations, threadKey}, gapId, createdAt}
-  leftTab: 'board', // 'board' | 'structured'
-  expanded: { general: true },
-  includeInsights: true,
-  structured: null, // {view, notesHash, generatedAt, source}
+  // AI-Synthesis column
+  // The worksheet: entries filled in from chats and from supported passages of the notes.
+  // {id, section, side: 'own'|'other'|'both', text, sources: [{docId, paragraph}], origin: 'chat'|'notes', fresh, edited, at}
+  worksheet: [],
+  sheetTab: 'sides', // 'sides' | 'agree' | 'deals'
 
   events: [],
 };
 
 const PERSISTED = [
-  'sessionId', 'notesHTML', 'notesCheckedText', 'gaps', 'gapCounter', 'gapsChecked', 'selectedGapId',
-  'rightTab', 'libraryDocId', 'gapDocId', 'threads', 'insights', 'leftTab', 'expanded',
-  'includeInsights', 'structured', 'events',
+  'sessionId', 'notesHTML', 'notesCheckedText', 'gaps', 'gapsChecked', 'selectedGapId',
+  'supported', 'selectedSupportId', 'ignored',
+  'rightTab', 'libraryDocId', 'gapDocId', 'threads', 'worksheet', 'sheetTab', 'events',
 ];
 
 const storageKey = () => `sparring-partner:v${VERSION}:${state.caseId}:${state.roleId}:${state.mode}`;
@@ -76,6 +80,7 @@ export function restore() {
   try {
     const data = JSON.parse(raw);
     for (const k of PERSISTED) if (k in data) state[k] = data[k];
+    migrateGaps();
     // Chats that were waiting when the page closed will never resolve.
     for (const msgs of Object.values(state.threads)) {
       for (const m of msgs) if (m.pending) { m.pending = false; m.error = 'Interrupted before an answer arrived.'; }
@@ -84,6 +89,21 @@ export function restore() {
   } catch {
     return false;
   }
+}
+
+/** Sessions saved by earlier versions kept resolved and dismissed gaps; those are now just remembered text. */
+function migrateGaps() {
+  const keep = [];
+  for (const g of state.gaps) {
+    if (g.status && g.status !== 'open') {
+      const text = (g.checkedText || g.quote || '').trim();
+      if (text && !state.ignored.some((i) => i.text === text)) state.ignored.push({ text, how: g.status, at: null });
+    } else {
+      keep.push({ verdict: 'uncertain', basis: 'no_reliable_evidence', finding: 'No reliable evidence', evidence: [], ...g });
+    }
+  }
+  state.gaps = keep;
+  state.gaps.forEach((g, i) => { g.n = i + 1; });
 }
 
 /** Reset in-memory session state. With clearStorage, also forget the saved copy. */
@@ -95,10 +115,10 @@ export function resetSession({ clearStorage = false } = {}) {
   Object.assign(state, {
     sessionId: uid('session'),
     notesHTML: '', notesCheckedText: '',
-    gaps: [], gapCounter: 0, gapsChecked: false, selectedGapId: null,
+    gaps: [], gapsChecked: false, selectedGapId: null,
+    supported: [], selectedSupportId: null, ignored: [],
     rightTab: 'gaps', libraryDocId: null, gapDocId: {}, libraryFilter: '',
-    threads: {}, insights: [], leftTab: 'board', expanded: { general: true },
-    includeInsights: true, structured: null, events: [],
+    threads: {}, worksheet: [], sheetTab: 'sides', events: [],
   });
 }
 
@@ -124,36 +144,19 @@ export function log(type, data = {}) {
 // ---------------------------------------------------------------- selectors
 
 export const gapById = (id) => state.gaps.find((g) => g.id === id) || null;
-export const openGaps = () => state.gaps.filter((g) => g.status === 'open');
+export const supportById = (id) => state.supported.find((s) => s.id === id) || null;
 export const doc = (id) => state.docsById[id] || null;
 export const thread = (key) => (state.threads[key] ||= []);
 
+/** Chat threads are keyed by what the writer came from (a gap, a supported passage, or the library) and the document. */
 export function threadKey({ gapId = null, docId = null, scope = 'doc' }) {
   if (scope === 'case') return 'case';
   return `${gapId || 'library'}::${docId}`;
 }
 
-// ---------------------------------------------------------------- insights
-
-export function addInsight({ text, author, origin = {}, gapId = null }) {
-  const insight = { id: uid('ins'), text, author, origin, gapId, createdAt: new Date().toISOString() };
-  state.insights.push(insight);
-  if (gapId) state.expanded[gapId] = true; else state.expanded.general = true;
-  log('insight_added', { insightId: insight.id, author, originType: origin.type, gapId });
-  return insight;
-}
-
-export function removeInsight(id) {
-  state.insights = state.insights.filter((i) => i.id !== id);
-  for (const msgs of Object.values(state.threads)) for (const m of msgs) if (m.insightId === id) m.insightId = null;
-  log('insight_removed', { insightId: id });
-}
-
-export function moveInsight(id, gapId) {
-  const ins = state.insights.find((i) => i.id === id);
-  if (!ins) return;
-  ins.gapId = gapId || null;
-  log('insight_moved', { insightId: id, gapId: ins.gapId });
+/** Keep the gap numbers 1..n with no holes after gaps have been removed. */
+export function renumberGaps() {
+  state.gaps.forEach((g, i) => { g.n = i + 1; });
 }
 
 export function exportSession(notesText) {
@@ -167,9 +170,10 @@ export function exportSession(notesText) {
     role_id: state.roleId,
     notes: notesText,
     gaps: state.gaps,
-    insights: state.insights,
+    supported: state.supported,
+    dismissed_passages: state.ignored,
     threads: state.threads,
-    structured: state.structured,
+    worksheet: state.worksheet,
     events: state.events,
   };
 }

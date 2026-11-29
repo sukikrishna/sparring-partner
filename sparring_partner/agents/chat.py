@@ -16,7 +16,7 @@ from .. import config
 from ..llm import LLMClient, cached_block
 from ..retrieval import BM25Index, Passage, index_for
 from ..schemas import CaseAnswer, ChatTurn, Citation, DocAnswer, Document, GapRef, Case, Role
-from .common import PRINCIPLES, format_document, history_messages, role_header
+from .common import PRINCIPLES, format_document, history_messages, humanize_ids, role_header
 
 # =============================================================================
 # Document chat
@@ -29,13 +29,55 @@ Task: answer the negotiator's questions about ONE open document. Use only that d
 paragraph numbers ([n]) you rely on. If the document does not address the question, say so plainly \
 and suggest what kind of source might.
 
-If the negotiator came here from a flagged passage in their notes, help them test that passage \
-against this document, but let them draw the conclusion.
+If the negotiator came here from a card about a passage of their notes, you are given the passage, \
+the card (its colour and what it rests on, the assumption, the question it raised, its finding, and \
+the paragraphs of this document it points to) and their notes. Help them test that passage against \
+this document. Treat the card's finding as a starting point to check, not as a fact: say whether this \
+document actually supports, contradicts or says nothing about it, and let them draw the conclusion.
 
 `key_finding`: one sentence a busy negotiator could act on later, understandable without the chat \
 (name the source, e.g. "The finance memo estimates..."). Null if nothing new was found.
 """
 )
+
+
+_VERDICT_TEXT = {
+    "contradicted": "red: reliable documents weigh against this passage",
+    "uncertain": "amber: the documents give no reliable basis to judge either way",
+    "supported": "green: the documents support this passage",
+}
+_BASIS_TEXT = {
+    "conflicting_information": "a document conflicts with what the passage claims",
+    "incomplete_analysis": "the documents show the passage overlooks something that matters",
+    "balanced_evidence": "reliable documents point both ways",
+    "no_reliable_evidence": "no reliable evidence either way",
+}
+
+
+def format_card(gap: GapRef, doc: Document) -> str:
+    """The card the negotiator opened this document from, as context for the chat."""
+    lines = [
+        "They opened this document from a card about this passage of their notes (the passage is part of the notes above):",
+        f"<passage>{gap.quote}</passage>",
+        "The card:",
+    ]
+    if gap.title:
+        lines.append(f"- Title: {gap.title}")
+    if gap.verdict:
+        why = _BASIS_TEXT.get(gap.basis, "")
+        lines.append(f"- Kind: {_VERDICT_TEXT[gap.verdict]}" + (f" ({why})" if why and gap.verdict != "supported" else ""))
+    if gap.assumption:
+        lines.append(f"- Assumption the passage rests on: {gap.assumption}")
+    if gap.question:
+        lines.append(f"- Question it raised: {gap.question}")
+    if gap.finding and gap.basis != "no_reliable_evidence":
+        lines.append(f"- Finding: {gap.finding}")
+    here = sorted({c.paragraph for c in gap.evidence if c.doc_id == doc.id and 1 <= c.paragraph <= len(doc.paragraphs)})
+    if here:
+        lines.append("- Paragraphs of this document the card points to: " + ", ".join(f"[{n}]" for n in here))
+    elif gap.evidence:
+        lines.append("- The card points to paragraphs in other documents, not this one.")
+    return "\n".join(lines)
 
 
 def build_doc_messages(
@@ -49,10 +91,7 @@ def build_doc_messages(
 ) -> list[dict]:
     context = f"The negotiator's current notes:\n<notes>\n{notes or '(empty)'}\n</notes>"
     if gap:
-        context += (
-            f"\n\nThey opened this document from this flagged passage:\n<passage>{gap.quote}</passage>"
-            + (f"\nQuestion raised about it: {gap.question}" if gap.question else "")
-        )
+        context += "\n\n" + format_card(gap, doc)
     first = {
         "role": "user",
         "content": [
@@ -83,7 +122,13 @@ def doc_chat(
         output_format=DocAnswer,
     )
     valid = [n for n in answer.cited_paragraphs if 1 <= n <= len(doc.paragraphs)]
-    return answer.model_copy(update={"cited_paragraphs": sorted(set(valid)), "follow_ups": answer.follow_ups[:2]})
+    docs = case.visible_documents(role.id)
+    return answer.model_copy(update={
+        "answer": humanize_ids(answer.answer, docs),
+        "key_finding": humanize_ids(answer.key_finding, docs) if answer.key_finding else answer.key_finding,
+        "cited_paragraphs": sorted(set(valid)),
+        "follow_ups": [humanize_ids(q, docs) for q in answer.follow_ups[:2]],
+    })
 
 
 def _excerpt(text: str, limit: int = 220) -> str:
@@ -185,7 +230,13 @@ def case_chat(
     visible = {d.id: len(d.paragraphs) for d in case.visible_documents(role.id)}
     citations = [c for c in answer.citations if c.doc_id in visible and 1 <= c.paragraph <= visible[c.doc_id]]
     unique = list({(c.doc_id, c.paragraph): c for c in citations}.values())
-    return answer.model_copy(update={"citations": unique, "follow_ups": answer.follow_ups[:2]})
+    docs = case.visible_documents(role.id)
+    return answer.model_copy(update={
+        "answer": humanize_ids(answer.answer, docs),
+        "key_finding": humanize_ids(answer.key_finding, docs) if answer.key_finding else answer.key_finding,
+        "citations": unique,
+        "follow_ups": [humanize_ids(q, docs) for q in answer.follow_ups[:2]],
+    })
 
 
 def _offline_case_answer(passages: list[Passage]) -> CaseAnswer:

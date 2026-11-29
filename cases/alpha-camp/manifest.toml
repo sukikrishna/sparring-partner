@@ -12,6 +12,7 @@ source_root = "Cases/Simulation 2"
 id = "fwb"
 start_here = ["fwb-director", "news-camp-conditions", "contact-note-6", "security-log", "mayor-to-fwb"]
 name = "FWB delegate"
+side = "Food Without Borders"
 counterpart = "Camp Commander"
 brief = """
 You are the newly arrived Food Without Borders (FWB) delegate for Northern Alpha. You must secure \
@@ -25,6 +26,7 @@ your documents.
 id = "commander"
 start_here = ["commander-rolecard", "fwb-minutes", "militia-voice-4", "mayor-to-commander", "news-refugee-crisis"]
 name = "Camp Commander"
+side = "Camp Commander"
 counterpart = "FWB delegate"
 brief = """
 You command Alpha's largest refugee camp: about 160,000 refugees from Omega and about 700 guards \
