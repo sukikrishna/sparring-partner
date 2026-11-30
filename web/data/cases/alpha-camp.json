@@ -11,11 +11,7 @@
    "counterpart": "Camp Commander",
    "starter_notes": "",
    "start_here": [
-    "fwb-director",
-    "news-camp-conditions",
-    "contact-note-6",
-    "security-log",
-    "mayor-to-fwb"
+    "fwb-director"
    ]
   },
   {
@@ -26,11 +22,7 @@
    "counterpart": "FWB delegate",
    "starter_notes": "",
    "start_here": [
-    "commander-rolecard",
-    "fwb-minutes",
-    "militia-voice-4",
-    "mayor-to-commander",
-    "news-refugee-crisis"
+    "commander-rolecard"
    ]
   }
  ],

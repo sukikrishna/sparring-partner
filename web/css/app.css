@@ -248,6 +248,7 @@ body.resizing-cols { cursor: col-resize; user-select: none; -webkit-user-select:
 .sheet { background: #fbfaf6; border: 1px solid var(--line); border-radius: 10px; padding-bottom: 8px; overflow: hidden; }
 .sheet-title { margin: 12px 12px 8px; font-family: var(--serif); font-size: 20px; font-weight: 700; }
 .sheet-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 10px 8px; }
+.sheet { container-type: inline-size; } /* the tabs below adapt to the sheet's width */
 .sheet-tab {
   position: relative; display: flex; align-items: center; gap: 7px; min-width: 0; text-align: left;
   border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 6px 7px;
@@ -261,6 +262,11 @@ body.resizing-cols { cursor: col-resize; user-select: none; -webkit-user-select:
 .sheet-tab.current .sheet-tab-n { background: #2f5fa8; color: #fff; }
 .sheet-tab-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
 .sheet-tab-text b { font-size: 12.5px; }
+/* In a narrow column the tabs make room step by step, so long labels ("Agreement") never break
+   mid-word: first the numbers go, then the text gets smaller, then the tabs stack. */
+@container (max-width: 380px) { .sheet-tab-n { display: none; } .sheet-tab { padding: 6px 6px; } }
+@container (max-width: 320px) { .sheet-tab-text b { font-size: 11.5px; } }
+@container (max-width: 270px) { .sheet-tabs { grid-template-columns: 1fr; } }
 .sheet-tab-text i { font-style: normal; font-size: 10px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
 .sheet-dot { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--ai); }
 .sheet-section { margin: 4px 12px 2px; font-family: var(--serif); font-size: 17px; font-weight: 700; }
@@ -411,9 +417,14 @@ mark[data-verdict="contradicted"].selected { background: var(--con-hover); box-s
 .gapcard { background: #fff; border: 1px solid var(--src-line); border-left: 4px solid var(--hl-strong); border-radius: 10px; padding: 7px 10px; flex: none; }
 .gapcard.v-contradicted { border-left-color: var(--con); }
 .gapcard.v-supported { border-left-color: var(--ok); }
-.gapcard-row { display: flex; gap: 12px; align-items: center; flex: none; }
+.gapcard-row { display: flex; gap: 4px 12px; align-items: center; flex: none; flex-wrap: wrap; }
 .lib-back { padding: 0 2px; }
-.gapcard-title { display: flex; align-items: center; gap: 8px; font-weight: 650; margin-top: 4px; font-size: 15px; }
+.gapcard-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-weight: 650; margin-top: 4px; font-size: 15px; }
+.updated-pill { font-size: 11.5px; font-weight: 600; border-radius: 99px; padding: 1px 8px; border: 1px solid var(--ai-line); color: var(--ai); background: var(--ai-tint); white-space: nowrap; }
+.gapcard.just-updated { animation: cardflash 2.4s ease-out; }
+@keyframes cardflash { 0%, 35% { box-shadow: 0 0 0 3px var(--ai-line); } 100% { box-shadow: none; } }
+.gapcard-disclaimer { font-style: italic; }
+.doc-hl-note.none { color: var(--muted); font-weight: 500; }
 .gapcard-q { margin: 4px 0 0; font-family: var(--serif); font-style: italic; color: var(--ai-ink); font-size: 15px; line-height: 1.5; }
 .gapcard-q.plain { color: var(--ink-2); font-style: normal; font-size: 14.5px; }
 .gapcard-finding { margin: 5px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--ink-2); }
@@ -434,9 +445,9 @@ mark[data-verdict="contradicted"].selected { background: var(--con-hover); box-s
 .docchip:hover { border-color: var(--src); }
 .docchip[aria-selected="true"] { background: var(--src); color: #fff; border-color: var(--src); }
 
-.docpane { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; }
+.docpane { --doc-grow: .4; --chat-grow: .6; display: flex; flex-direction: column; gap: 0; flex: 1; min-height: 0; }
 .docbox {
-  flex: 1.1 1 0; min-height: 130px; display: flex; flex-direction: column;
+  flex: var(--doc-grow) 1 0; min-height: 90px; display: flex; flex-direction: column;
   background: #fff; border: 1px solid var(--src-line); border-radius: 10px;
 }
 .doc-head { padding: 5px 10px; border-bottom: 1px solid var(--line-2); }
@@ -469,12 +480,21 @@ mark[data-verdict="contradicted"].selected { background: var(--con-hover); box-s
 .casechat { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 .chatbox { flex: 1 1 0; min-height: 200px; display: flex; flex-direction: column; background: #fff; border: 1px solid var(--src-line); border-radius: 10px; }
 .chatbox.tall { flex: 1; }
+.docpane .chatbox { flex: var(--chat-grow) 1 0; min-height: 150px; }
+/* The handle between a document and its chat. */
+.pane-split { flex: none; height: 10px; cursor: row-resize; position: relative; touch-action: none; }
+.pane-split::after { content: ""; position: absolute; left: 50%; top: 3px; width: 44px; height: 4px; margin-left: -22px; border-radius: 4px; background: var(--src-line); }
+.pane-split:hover::after, .pane-split:focus-visible::after, .pane-split.dragging::after { background: var(--src); }
+.pane-split:focus-visible { outline: none; }
+body.resizing-rows { cursor: row-resize; user-select: none; }
+.gap-detail.has-desc:not(.chat-open) .pane-split { height: 6px; pointer-events: none; }
+.gap-detail.has-desc:not(.chat-open) .pane-split::after { display: none; }
 .chat-head { padding: 4px 10px; border-bottom: 1px solid var(--line-2); font-size: 12.5px; color: var(--muted); }
 .chat-head b { color: var(--src); }
 
 /* A gap's view: while its description shows, the chat is only its input line; focusing the chat
    (or its input) folds the description and opens the conversation. */
-.gapcard-show { display: none; margin-left: auto; font-size: 12.5px; }
+.gapcard-show { display: none; font-size: 12.5px; }
 .gap-detail.has-desc.chat-open .gapcard-desc { display: none; }
 .gap-detail.has-desc.chat-open .gapcard-show { display: inline; }
 .gap-detail.has-desc:not(.chat-open) .chatbox { flex: none; min-height: 0; }

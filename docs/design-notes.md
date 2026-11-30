@@ -154,6 +154,37 @@ interaction log for studies, tests and CI.
   new line; styling that the browser copies onto text typed over a highlight is
   stripped, so a highlight that has gone leaves nothing behind.
 
+## Version 3.1: after the first advisor walkthrough
+
+- **Editing around a highlight counts as editing it.** Text typed at the edge of a
+  highlight goes outside it, so a writer who qualified a flagged passage
+  ("possibly …", "… (need to check)") never changed the highlighted words, and the gap
+  was never re-checked: it stayed however the passage was revised. Now a gap is
+  re-checked when its sentence, or the next sentence on the same line, changes (not the
+  whole paragraph, which would re-check unrelated gaps). A gap cleared only because the
+  text around it changed is not remembered as "not a gap", so a later analysis can raise
+  it again; a rewritten highlight is remembered as before. A highlight split over two
+  lines by Enter is still found, so it can be resolved too. The card is marked as
+  updated only when its content actually changed.
+- **Less picky gaps.** The gap finder no longer flags passages the writer has already
+  hedged ("potentially", "need to check") as "No reliable evidence", nor passages that
+  are right in outline but brief; "incomplete analysis" is for omissions that would change
+  the plan. Gap cards and the gap list say plainly that the AI can make mistakes and
+  that "Not a gap" is a fine answer, including for things known from experience.
+- **The card says when it has changed.** A card rewritten after an edit carries
+  *Updated after your edit* and flashes once.
+- **Room for the Rabbit Hole.** The document and its chat share the pane through a
+  draggable divider (remembered per browser); the chat gets the larger part by default.
+- **Why this document?** A document opened for a gap with no highlighted paragraph says it
+  is suggested background.
+- **Four guiding questions.** A third question, *What am I unsure about, and what do I
+  still need to find out?*, gives uncertainty a place of its own (the gap finder treats what
+  is written there as acknowledged), and *How do I move forward?* became *What will I propose,
+  and why might the other side accept it? What will I do if we can't agree?*, which also asks
+  for the alternative to a deal. Saved notes are migrated.
+- **One starting document** (the role card, or the Country Director's message for FWB),
+  and no paragraph counts in the library (they read as a rating of importance).
+
 ## Open questions
 
 - **Argument map.** Visualising the strategy as an argument map (with

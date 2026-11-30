@@ -3,10 +3,10 @@
 //  - live: the Python backend calling Claude
 // Every function returns plain objects in the same shape for both modes.
 
-import { api } from './api.js?v=0.4.0';
-import { Index, excerpt } from './search.js?v=0.4.0';
-import { state } from './store.js?v=0.4.0';
-import { normalize, similarity, sleep } from './util.js?v=0.4.0';
+import { api } from './api.js?v=0.4.1';
+import { Index, excerpt } from './search.js?v=0.4.1';
+import { state } from './store.js?v=0.4.1';
+import { normalize, similarity, sleep } from './util.js?v=0.4.1';
 
 let caseIndex = null;
 let caseIndexKey = null;

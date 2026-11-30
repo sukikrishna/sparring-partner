@@ -60,6 +60,20 @@ paragraphs on both sides;
 themselves. The question does not give the answer and does not tell them what to do; what the \
 documents say belongs in `finding`.
 
+Not a gap (do not flag these):
+- A passage the negotiator has already marked as tentative or still to be checked, with words such as \
+"potentially", "maybe", "probably", "I think", "need to check" or a question mark. They already know \
+it is uncertain, so never flag it as "no reliable evidence". Flag it only if a document contradicts it \
+or shows something that would change their plan.
+- Anything written under the question "What am I unsure about, and what do I still need to find out?": the negotiator has marked it as an open question, so treat it like a tentative passage (above).
+- A passage that is right in outline but brief. If the documents broadly agree with it, it is not a \
+gap just because they say more. "incomplete_analysis" is for an omission that would change what the \
+negotiator should do or expect, not for missing detail, nuance or elaboration.
+- A short summary that the notes develop elsewhere (judge the notes as a whole, not line by line).
+The bar for qualifying is high: a passage qualifies only if an experienced negotiation coach would \
+raise it with this negotiator. Being flagged for things they already know, or for detail that would not \
+change their plan, makes people stop listening. Every passage that clears this bar should be returned.
+
 Rules:
 - `quote` must be copied verbatim from the notes (an exact substring), and must be the NARROWEST span \
 that carries the issue: if only a parenthetical, a clause or a phrase is in question, quote only that, \

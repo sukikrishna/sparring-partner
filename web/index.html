@@ -6,7 +6,7 @@
 <title>Sparring Partner</title>
 <meta name="description" content="Prepare for a negotiation: write your own strategy and check each passage against the case documents. Green is supported, red contradicted, amber uncertain.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%235b45c9'/%3E%3Cpath d='M9 22l7-12 7 12' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/app.css?v=0.4.0">
+<link rel="stylesheet" href="css/app.css?v=0.4.1">
 </head>
 <body class="loading">
 
@@ -80,7 +80,7 @@
       <div class="brief-body" id="role-brief-body">
         <p id="role-brief-text"></p>
         <div class="start-here" id="start-here">
-          <div class="label">Start with these documents</div>
+          <div class="label" id="start-here-label">Start with these documents</div>
           <ol id="start-here-list"></ol>
         </div>
       </div>
@@ -115,10 +115,10 @@
     <h2>How Sparring Partner works</h2>
     <p>Sparring Partner helps you understand a negotiation case and test your own reasoning against it. It does not write your strategy for you.</p>
     <ol>
-      <li><b>Write</b> in Your strategy notes (middle), in your own words, as rough as you like. Start from the three questions. The AI never edits this space.</li>
+      <li><b>Write</b> in Your strategy notes (middle), in your own words, as rough as you like. Start from the guiding questions; put what you are unsure of under its own question, so it is not flagged as a gap. The AI never edits this space.</li>
       <li><b>Find gaps.</b> Press the button and your notes are read against the case documents. <b class="c-sup">Green</b> passages are supported by the documents, <b class="c-con">red</b> ones have a problem: the documents conflict with them (<i>conflicting information</i>) or show that the analysis leaves something out (<i>incomplete analysis</i>), and <b class="c-unc">amber</b> ones are uncertain: there is no reliable evidence either way, or it is genuinely balanced. Red and amber come with a question rather than a verdict.</li>
-      <li><b>Investigate</b> in Source Documents (right). Click a highlight and its documents open with the relevant paragraphs highlighted, each with its own chat. A green passage shows where the support is. You can also browse the whole library or ask across all documents.</li>
-      <li><b>Revise.</b> Rewrite a highlighted passage and press “Find gaps” again. The edited passage is analysed afresh: it gets a new card if it is still a problem, and its highlight disappears if it is not. Highlights you have deleted disappear too. “Not a gap” is remembered for as long as that text stays as it is.</li>
+      <li><b>Investigate</b> in Source Documents (right). Click a highlight and a card at the top of that panel says what the issue is and what it rests on; below it, the documents open with the relevant paragraphs highlighted, each with its own chat (drag the bar between document and chat to give either more room). A green passage shows where the support is. You can also browse the whole library or ask across all documents.</li>
+      <li><b>Revise or dismiss.</b> Rewrite a highlighted passage and press “Find gaps” again. The edited passage is analysed afresh: its highlight disappears if it is no longer a problem, and otherwise its card is rewritten and marked <i>Updated after your edit</i>. The AI can make mistakes, and it only knows the case documents: if you don’t think something is a gap, or you know otherwise from experience, click “Not a gap”. That is remembered for as long as the text stays as it is.</li>
       <li><b>The worksheet</b> (left) fills in by itself as you chat with the documents and as passages of your notes are confirmed. Every entry shows where it came from and links to the paragraphs it rests on; you can edit or delete it.</li>
     </ol>
     <p class="muted"><b>Scripted demo</b> uses prepared answers for one scenario (Qiso, as the Mayor) and passage search elsewhere. <b>Live</b> uses a language model through the Python server and works on any case and any notes.</p>
@@ -130,7 +130,7 @@
   Sparring Partner did not finish loading. Your browser may be using an outdated copy of the app:
   press <b>Ctrl + Shift + R</b> (<b>⌘ + Shift + R</b> on a Mac) to reload it.
 </div>
-<script type="module" src="js/main.js?v=0.4.0"></script>
+<script type="module" src="js/main.js?v=0.4.1"></script>
 <script>
   // If the app's scripts never start (old cached copies, blocked files), say so instead of a faded page.
   // A slow but working load is not an error: the app sets __spBooted as soon as its code runs.

@@ -218,6 +218,16 @@ def test_gap_prompt_states_the_rules_for_red_and_amber():
     assert "merely because its source is partisan" in text  # a party's own statement is evidence of its own position
 
 
+def test_gap_prompt_is_not_picky_about_hedged_or_brief_passages():
+    """Advisor feedback: hedged claims and claims that are right in outline should not be flagged."""
+    text = gaps.SYSTEM
+    assert "already marked as tentative" in text and '"potentially"' in text
+    assert 'never flag it as "no reliable evidence"' in text
+    assert "not for missing detail, nuance or elaboration" in text
+    assert "The bar for qualifying is high" in text and "Every passage that clears this bar should be returned" in text
+    assert "What am I unsure about, and what do I still need to find out?" in text  # matches the notes' third question
+
+
 def test_there_is_no_limit_on_the_number_of_gaps_by_default(qiso):
     sentences = [f"claim number {i} about the stadium plan." for i in range(7)]
     notes = " ".join(sentences)

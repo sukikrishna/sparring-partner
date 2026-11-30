@@ -65,13 +65,17 @@ export const normalize = (s) =>
 export const SCAFFOLD_LABELS = [
   'What are my core interests and pressures (and why)?',
   'What are the other side’s interests and pressures? What makes me believe that?',
-  'How do I move forward? Why do I think that may work?',
+  'What am I unsure about, and what do I still need to find out?',
+  'What will I propose, and why might the other side accept it? What will I do if we can’t agree?',
 ];
+/** The question that gives uncertainty its own place (added later; inserted into older saved notes). */
+export const UNSURE_LABEL = SCAFFOLD_LABELS[2];
 /** The earlier wording, so sessions saved before the change still open cleanly. */
 export const LEGACY_LABELS = [
   ['What do I want?', SCAFFOLD_LABELS[0]],
   ['What does the other side want?', SCAFFOLD_LABELS[1]],
-  ['What’s my plan?', SCAFFOLD_LABELS[2]],
+  ['What’s my plan?', SCAFFOLD_LABELS[3]],
+  ['How do I move forward? Why do I think that may work?', SCAFFOLD_LABELS[3]],
 ];
 /** A line that is only a list marker: the "-" pre-filled under each question, before anything is written. */
 export const BARE_BULLET = /^[\s\u00a0]*[-–•*][\s\u00a0]*$/;

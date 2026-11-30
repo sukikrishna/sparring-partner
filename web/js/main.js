@@ -1,13 +1,13 @@
 // Entry point: picks the case, role and mode, loads data, wires the columns.
 
-import { demoScripts, detectBackend, hasBackend, hasModel, listCases, loadCase, loadDemoScript, modelName } from './api.js?v=0.4.0';
-import { initEditor, loadNotes, readNotes, refreshPlaceholder, setStatus, syncMarks } from './editor.js?v=0.4.0';
-import { initSources, openInLibrary, renderSources } from './sources.js?v=0.4.0';
+import { demoScripts, detectBackend, hasBackend, hasModel, listCases, loadCase, loadDemoScript, modelName } from './api.js?v=0.4.1';
+import { initEditor, loadNotes, readNotes, refreshPlaceholder, setStatus, syncMarks } from './editor.js?v=0.4.1';
+import { initSources, openInLibrary, renderSources } from './sources.js?v=0.4.1';
 import {
   changed, exportSession, log, registerRenderer, resetSession, restore, save, state,
-} from './store.js?v=0.4.0';
-import { initSynthesis, renderSynthesis } from './synthesis.js?v=0.4.0';
-import { $, $$, download, el } from './util.js?v=0.4.0';
+} from './store.js?v=0.4.1';
+import { initSynthesis, renderSynthesis } from './synthesis.js?v=0.4.1';
+import { $, $$, download, el } from './util.js?v=0.4.1';
 
 function selectGap(id) {
   const gap = state.gaps.find((g) => g.id === id);
@@ -291,6 +291,7 @@ async function loadSession({ caseId, roleId, mode }, { saveCurrent = true } = {}
 function renderStartHere(data) {
   const docs = (data.role.start_here || []).map((id) => state.docsById[id]).filter(Boolean);
   $('#start-here').hidden = !docs.length;
+  $('#start-here-label').textContent = docs.length === 1 ? 'Start with this document' : 'Start with these documents';
   $('#start-here-list').replaceChildren(...docs.map((d) => el('li', {}, el('span', {},
     el('button', {
       type: 'button',

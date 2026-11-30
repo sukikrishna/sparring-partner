@@ -2,13 +2,13 @@
 // one of them (its relevant paragraphs highlighted, with its own chat, "Rabbit Hole"), the full
 // document library, and a case-wide chat for questions that are not about one passage.
 
-import * as engine from './engine.js?v=0.4.0';
-import { dismissGap, gapsOverlapping, readNotes, scrollToGap, scrollToSupport, supportOverlapping } from './editor.js?v=0.4.0';
+import * as engine from './engine.js?v=0.4.1';
+import { dismissGap, gapsOverlapping, readNotes, scrollToGap, scrollToSupport, supportOverlapping } from './editor.js?v=0.4.1';
 import {
   changed, doc, gapById, log, state, supportById, thread, threadKey,
-} from './store.js?v=0.4.0';
-import { feedWorksheet } from './synthesis.js?v=0.4.0';
-import { $, $$, button, el, flash, humanizeIds, plural, uid } from './util.js?v=0.4.0';
+} from './store.js?v=0.4.1';
+import { feedWorksheet } from './synthesis.js?v=0.4.1';
+import { $, $$, button, el, flash, humanizeIds, plural, uid } from './util.js?v=0.4.1';
 
 /** Text from the model with any document ids shown as the document's title. */
 const say = (text) => humanizeIds(text, state.docsById);
@@ -108,6 +108,7 @@ function renderGapsTab() {
   wrap.append(el('h3', { text: state.gaps.length ? 'Pick a gap to work on' : 'No open gaps' }));
   if (state.gaps.length) {
     wrap.append(el('p', { text: 'Click a highlighted passage in your notes, or choose one below. Its source documents open here, with the relevant paragraphs highlighted.' }));
+    wrap.append(el('p', { className: 'muted small', text: 'These are prompts for a second look, not marks. The AI can make mistakes: if you disagree with one, dismiss it with “Not a gap”.' }));
   } else if (!state.supported.length) {
     wrap.append(el('p', { text: 'Nothing in your notes needs a second look right now. Edit your notes and press “Find gaps” again to re-check.' }));
   }
@@ -159,10 +160,17 @@ function renderFocus(focus) {
   const docId = state.gapDocId[focus.id] && docIds.includes(state.gapDocId[focus.id]) ? state.gapDocId[focus.id] : docIds[0];
 
   const back = () => { state.selectedGapId = null; state.selectedSupportId = null; changed('left', 'right'); };
-  box.append(el('div', { className: `gapcard v-${focus.kind}` },
+  // A card rewritten by the latest run flashes once the first time it is shown, so the change is noticed.
+  const current = isGap ? gapById(focus.id) : null;
+  const flashCard = Boolean(current?.reanalysed) && current.flashedAt !== current.reanalysed;
+  if (flashCard) current.flashedAt = current.reanalysed; // saved with the gap, so a reload does not flash it again
+  box.append(el('div', { className: `gapcard v-${focus.kind}` + (flashCard ? ' just-updated' : '') },
     el('div', { className: 'gapcard-row' },
       button(isGap ? '← All gaps' : '← All', back, 'link-btn'),
       el('span', { className: 'spacer' }),
+      button('Show description ▾', () => setChatOpen(box, focus.id, false), 'link-btn gapcard-show', {
+        title: 'Show the description (folds the chat back to one line)',
+      }),
       button('Show in notes', () => (isGap ? scrollToGap(focus.id) : scrollToSupport(focus.id)), 'link-btn'),
       isGap ? button('Not a gap', () => dismissGap(focus.id), 'link-btn', { title: 'Dismiss this highlight. It stays off while that text is unchanged.' }) : null,
     ),
@@ -170,10 +178,9 @@ function renderFocus(focus) {
       el('span', { className: `num v-${focus.kind}`, text: isGap ? focus.n : '✓' }),
       el('span', { text: isGap ? say(gapById(focus.id)?.title) : 'Supported by the documents' }),
       el('span', { className: `verdict-pill v-${focus.kind}`, text: BASIS_LABEL[focus.basis] }),
-      el('span', { className: 'spacer' }),
-      button('Show description ▾', () => setChatOpen(box, focus.id, false), 'link-btn gapcard-show', {
-        title: 'Show the description (folds the chat back to one line)',
-      }),
+      isGap && gapById(focus.id)?.reanalysed
+        ? el('span', { className: 'updated-pill', text: '↻ Updated after your edit', title: 'You edited this passage; the latest “Find gaps” re-analysed it and rewrote this card.' })
+        : null,
     ),
     el('div', { className: 'gapcard-desc' },
       isGap
@@ -183,6 +190,7 @@ function renderFocus(focus) {
       isGap ? renderFinding(focus) : null,
       isGap ? renderAlsoSupported(focus) : renderAlsoFlagged(focus),
       isGap && gapById(focus.id)?.statusNote ? el('p', { className: 'gapcard-note', text: say(gapById(focus.id).statusNote) }) : null,
+      isGap ? el('p', { className: 'gapcard-note gapcard-disclaimer', text: 'The AI can make mistakes. If you don’t think this is a gap, or you know otherwise from experience, click “Not a gap”.' }) : null,
     ),
   ));
 
@@ -274,6 +282,8 @@ function setChatOpen(box, id, open) {
   if (open) chatOpen.add(id); else chatOpen.delete(id);
   box.classList.toggle('chat-open', open);
   if (!open && box.contains(document.activeElement)) document.activeElement.blur();
+  const bar = $('.pane-split', box);
+  if (bar) bar.tabIndex = open ? 0 : -1; // hidden while the chat is folded: not a keyboard stop either
   const msgs = $('.msgs', box);
   if (open && msgs) requestAnimationFrame(() => { msgs.scrollTop = msgs.scrollHeight; });
 }
@@ -324,10 +334,9 @@ function renderLibrary() {
           onClick: () => { state.libraryDocId = d.id; log('doc_opened', { docId: d.id, gapId: null }); changed('right'); },
         },
         el('span', { className: 'lib-title', text: d.title }),
+        // Paragraph counts were dropped: readers took them for a rating of importance.
         el('span', { className: 'lib-meta' },
-          `${d.paragraphs.length} ¶`,
-          hits ? ` · ${plural(hits, 'match', 'matches')}` : '',
-          threadLen ? ` · ${plural(threadLen, 'question')} asked` : ''),
+          [hits ? plural(hits, 'match', 'matches') : '', threadLen ? `${plural(threadLen, 'question')} asked` : ''].filter(Boolean).join(' · ')),
         ));
       }
     }
@@ -381,12 +390,88 @@ function renderDocPane(docId, focus) {
       el('div', { className: 'doc-title', text: d.title }),
       relevant.size
         ? el('div', { className: `doc-hl-note v-${focus.kind}`, text: `${plural(relevant.size, ...(HIGHLIGHT_NOTE[focus.basis] || ['relevant paragraph']))} highlighted` })
-        : null,
+        : focus
+          ? el('div', { className: 'doc-hl-note none', text: focus.basis === 'no_reliable_evidence'
+            ? 'Suggested background: no paragraph settles this passage, but this document covers the topic.'
+            : 'Suggested background: no specific paragraph highlighted.' })
+          : null,
     ),
     scroll,
   ));
+  pane.append(renderSplit(pane, Boolean(focus) && !chatOpen.has(focus.id)));
   pane.append(renderChat({ scope: 'doc', key, docId, gap: focus }));
+  applyShare(pane, readShare());
   return pane;
+}
+
+// The document and its chat share the pane. A handle between them moves the border; the share is
+// remembered in this browser. By default the chat gets the larger part, so answers have room.
+const SHARE_KEY = 'sparring-partner:doc-share';
+const DEFAULT_SHARE = 0.4; // the document's part of the pane
+const MIN_DOC = 90, MIN_CHAT = 150;
+
+function readShare() {
+  try { const v = Number(localStorage.getItem(SHARE_KEY)); return v > 0 && v < 1 ? v : DEFAULT_SHARE; } catch { return DEFAULT_SHARE; }
+}
+function saveShare(v) {
+  try { if (v === null) localStorage.removeItem(SHARE_KEY); else localStorage.setItem(SHARE_KEY, String(v)); } catch { /* ignore */ }
+}
+function applyShare(pane, share) {
+  pane.style.setProperty('--doc-grow', String(share));
+  pane.style.setProperty('--chat-grow', String(1 - share));
+}
+
+function renderSplit(pane, folded) {
+  const bar = el('div', {
+    className: 'pane-split',
+    tabIndex: folded ? -1 : 0,
+    title: 'Drag to give the document or the chat more room · double-click to reset',
+    attrs: { role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': 'Resize the document and the chat' },
+  });
+  const parts = () => [$('.docbox', pane), $('.chatbox', pane)];
+  /** The share that puts the border at `y` (client pixels), kept within the minimum sizes. */
+  const shareAt = (y) => {
+    const [d, c] = parts();
+    const top = d.getBoundingClientRect().top;
+    const total = d.offsetHeight + c.offsetHeight;
+    // The stylesheet's minimum heights (larger when the columns are stacked) are the real limits.
+    const minDoc = Math.max(MIN_DOC, parseFloat(getComputedStyle(d).minHeight) || 0);
+    const minChat = Math.max(MIN_CHAT, parseFloat(getComputedStyle(c).minHeight) || 0);
+    if (total <= minDoc + minChat) return readShare();
+    return Math.min(1 - minChat / total, Math.max(minDoc / total, (y - top) / total));
+  };
+  let dragging = false;
+  bar.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    dragging = true;
+    try { bar.setPointerCapture(e.pointerId); } catch { /* synthetic event */ }
+    bar.classList.add('dragging');
+    document.body.classList.add('resizing-rows');
+  });
+  bar.addEventListener('pointermove', (e) => { if (dragging) applyShare(pane, shareAt(e.clientY)); });
+  const finish = () => {
+    if (!dragging) return;
+    dragging = false;
+    bar.classList.remove('dragging');
+    document.body.classList.remove('resizing-rows');
+    const share = Number(pane.style.getPropertyValue('--doc-grow'));
+    saveShare(Math.round(share * 1000) / 1000);
+    log('layout', { docShare: share });
+  };
+  bar.addEventListener('pointerup', finish);
+  bar.addEventListener('pointercancel', finish);
+  bar.addEventListener('dblclick', () => { saveShare(null); applyShare(pane, DEFAULT_SHARE); });
+  bar.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    const [d] = parts();
+    const y = d.getBoundingClientRect().bottom + (e.key === 'ArrowUp' ? -24 : 24);
+    const share = shareAt(y);
+    applyShare(pane, share);
+    saveShare(share);
+  });
+  return bar;
 }
 
 function renderCaseChat() {

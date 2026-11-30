@@ -10,7 +10,7 @@ source_root = "Cases/Simulation 2"
 
 [[roles]]
 id = "fwb"
-start_here = ["fwb-director", "news-camp-conditions", "contact-note-6", "security-log", "mayor-to-fwb"]
+start_here = ["fwb-director"]
 name = "FWB delegate"
 side = "Food Without Borders"
 counterpart = "Camp Commander"
@@ -24,7 +24,7 @@ your documents.
 
 [[roles]]
 id = "commander"
-start_here = ["commander-rolecard", "fwb-minutes", "militia-voice-4", "mayor-to-commander", "news-refugee-crisis"]
+start_here = ["commander-rolecard"]
 name = "Camp Commander"
 side = "Camp Commander"
 counterpart = "FWB delegate"

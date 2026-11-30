@@ -4,12 +4,12 @@
 //   red    = the documents contradict it   (mark[data-verdict="contradicted"])
 //   amber  = the documents leave it open   (mark[data-verdict="uncertain"])
 
-import * as engine from './engine.js?v=0.4.0';
-import { feedWorksheet } from './synthesis.js?v=0.4.0';
-import { changed, doc, gapById, log, renumberGaps, state } from './store.js?v=0.4.0';
+import * as engine from './engine.js?v=0.4.1';
+import { feedWorksheet } from './synthesis.js?v=0.4.1';
+import { changed, doc, gapById, log, renumberGaps, state } from './store.js?v=0.4.1';
 import {
-  $, $$, BARE_BULLET, LEGACY_LABELS, SCAFFOLD_LABELS, debounce, el, escapeHTML, normalize, plural, stripScaffold, uid,
-} from './util.js?v=0.4.0';
+  $, $$, BARE_BULLET, LEGACY_LABELS, SCAFFOLD_LABELS, UNSURE_LABEL, debounce, el, escapeHTML, normalize, plural, stripScaffold, uid,
+} from './util.js?v=0.4.1';
 
 const editor = () => $('#editor');
 let onSelectGap = () => {};
@@ -99,7 +99,13 @@ const SCAFFOLD_HTML = SCAFFOLD_LABELS.map((q) => `<p><b>${escapeHTML(q)}</b></p>
 
 /** Notes saved with the earlier wording of the questions get the current wording. */
 function withCurrentQuestions(html) {
-  return LEGACY_LABELS.reduce((h, [old, now]) => h.split(`<b>${escapeHTML(old)}</b>`).join(`<b>${escapeHTML(now)}</b>`), html);
+  let out = LEGACY_LABELS.reduce((h, [old, now]) => h.split(`<b>${escapeHTML(old)}</b>`).join(`<b>${escapeHTML(now)}</b>`), html);
+  // Notes saved before the "unsure" question existed get it, just above the plan question.
+  const plan = `<p><b>${escapeHTML(SCAFFOLD_LABELS[3])}</b></p>`;
+  if (!out.includes(`<b>${escapeHTML(UNSURE_LABEL)}</b>`) && out.includes(plan)) {
+    out = out.replace(plan, `<p><b>${escapeHTML(UNSURE_LABEL)}</b></p><p>-&nbsp;</p><p><br></p>${plan}`);
+  }
+  return out;
 }
 
 /** True while the writer has written nothing beyond the pre-filled questions. */
@@ -153,10 +159,12 @@ function locate(quote, root = editor()) {
       chars.push([node, i]);
     }
   }
-  const tokens = normalize(quote).split(' ').filter(Boolean);
-  if (!tokens.length) return null;
   const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['\u2019]").replace(/"/g, '["\u201c\u201d]');
-  const re = new RegExp(tokens.map(esc).join('[ \\t\\u00a0]+'), 'i');
+  // Words are separated by spaces. Only where the text marks a split highlight (SPLIT, see
+  // markedText) may the match run over a line break; a quote never spills into the next paragraph.
+  const parts = String(quote).split(SPLIT).map((s) => normalize(s).split(' ').filter(Boolean)).filter((p) => p.length);
+  if (!parts.length) return null;
+  const re = new RegExp(parts.map((p) => p.map(esc).join('[ \\t\\u00a0]+')).join('[\\s\\u00a0]+'), 'i');
   const m = re.exec(full);
   if (!m) return null;
   const segments = [];
@@ -359,7 +367,57 @@ function unwrap(gapId) {
 
 /** The text a gap's highlight covers right now (the writer may have edited it). */
 function markedText(gapId) {
-  return marksFor(gapId).map((m) => m.textContent).join('').replace(/\u200b/g, '');
+  let out = '', lastBlock = null;
+  for (const m of marksFor(gapId)) {
+    const block = blockOf(m);
+    if (lastBlock && block !== lastBlock) out += SPLIT; // split over two lines: keep the words apart
+    out += m.textContent;
+    lastBlock = block;
+  }
+  return out.replace(/\u200b/g, '');
+}
+
+/** Joins the pieces of a highlight that Enter split over two lines (a paragraph separator). */
+const SPLIT = '\u2029';
+
+/** A range's text, with line breaks (<br>) as new lines and hidden caret characters left out. */
+function textWithBreaks(range) {
+  const frag = range.cloneContents();
+  for (const br of frag.querySelectorAll('br')) br.replaceWith('\n');
+  return frag.textContent.replace(/\u200b/g, '');
+}
+
+/**
+ * The sentence a gap's highlight sits in, and the one after it on the same line. Text typed at the
+ * edge of a highlight goes outside it (so it does not swallow new writing), so a writer who qualifies
+ * a flagged passage ("possibly ...", "... (need to check)") changes the sentence, not the highlight.
+ * Comparing sentences catches that, without re-checking every other gap in the same paragraph.
+ */
+function sentenceAround(gapId, { next = true } = {}) {
+  const marks = marksFor(gapId);
+  if (!marks.length) return '';
+  const first = marks[0], last = marks[marks.length - 1];
+  const startBlock = blockOf(first) || editor(), endBlock = blockOf(last) || editor();
+  const before = document.createRange();
+  before.setStart(startBlock, 0);
+  before.setEndBefore(first);
+  const after = document.createRange();
+  after.setStartAfter(last);
+  after.setEnd(endBlock, endBlock.childNodes.length);
+  let b = textWithBreaks(before), a = textWithBreaks(after);
+  const end = [...b.matchAll(/[.!?](?=\s)|\n/g)].pop(); // the previous sentence ends here
+  if (end) b = b.slice(end.index + 1);
+  // ...and runs to the end of the next sentence on the same line, since a qualification is often
+  // added as a sentence of its own ("... in food. Not sure, need to check.").
+  const ends = [...a.matchAll(/[.!?](?=\s|$)|\n/g)];
+  const lineEnd = ends.findIndex((m) => m[0] === '\n');
+  const want = next ? (/[.!?]\s*$/.test(markedText(gapId)) ? 0 : 1) : -1; // -1: up to the end of its own sentence
+  const stop = ends[lineEnd === -1 ? Math.min(want, ends.length - 1) : Math.min(want, lineEnd)];
+  if (want === -1) {
+    const own = /[.!?]\s*$/.test(markedText(gapId)) ? null : ends[0];
+    a = own ? a.slice(0, own.index + 1) : (/[.!?]\s*$/.test(markedText(gapId)) ? '' : a);
+  } else if (stop) a = a.slice(0, stop.index + 1);
+  return normalize(b + markedText(gapId) + a);
 }
 
 /**
@@ -618,19 +676,22 @@ export async function findGaps() {
   try {
     pruneHighlights(); // a passage the writer deleted takes its gap with it
     const live = state.mode === 'live';
+    const aroundAtStart = Object.fromEntries(state.gaps.map((g) => [g.id, sentenceAround(g.id)]));
     const edited = editedGaps();
     // Live: the fresh analysis below decides what becomes of an edited highlight. The scripted demo has
     // no model, so it keeps a simple rule (a passage that is rewritten a lot counts as resolved).
-    const rechecked = live ? [] : await recheckEdited(edited, notes);
+    // (The demo can only judge a rewritten highlight; an edit around it changes nothing there.)
+    const rechecked = live ? [] : await recheckEdited(edited.filter(([, , own]) => own), notes);
     if (state.sessionId !== session) return; // case, role or Reset changed mid-run
-    const [rawFound, support] = await Promise.all([engine.findGaps(notes, activeIgnored().map((i) => i.text)), engine.findSupported(notes)]);
+    const [rawFound, support] = await Promise.all([engine.findGaps(notes, activeIgnored().map((i) => i.text.replace(/\u2029/g, ' '))), engine.findSupported(notes)]);
     if (state.sessionId !== session) return;
     // Greens already there stay; only passages that are not green yet are added.
     const newGreens = freshGreens(support.passages);
     const ranges = [...greenRanges(), ...newGreens.map((g) => g.range)];
     const found = withoutUnsupportedClaims(rawFound, ranges);
-    let resolved = 0, updated = 0, fresh = found;
-    if (live) ({ resolved, updated, rest: fresh } = settleEdited(edited, found));
+    let resolved = 0, updated = 0, same = 0, fresh = found;
+    for (const g of state.gaps) delete g.reanalysed; // "Updated after your edit" refers to the latest run only
+    if (live) ({ resolved, updated, same, rest: fresh } = settleEdited(edited, found));
     else resolved = commitRechecks(rechecked);
     const added = commitNew(fresh);
     const covered = dropContradictedAmber(ranges);
@@ -643,13 +704,14 @@ export async function findGaps() {
     state.selectedSupportId = null;
     state.rightTab = 'gaps';
     syncMarks();
+    rememberSentences(aroundAtStart, new Set(edited.map(([g]) => g.id)));
     applySupported(newGreens.map((g) => g.item));
     // Passages the documents just confirmed go to the worksheet too (in the background).
     feedWorksheet(newGreens.map((g) => ({ kind: 'supported', text: g.item.quote, citations: g.item.citations })));
     const supportedCount = state.supported.length;
     state.notesHTML = editor().innerHTML;
     if (first && added.count) onFirstGaps(); // make room for the highlights
-    const stillOpen = rechecked.filter(([gap, , r]) => !r.resolved && gapById(gap.id)).length;
+    const stillOpen = rechecked.filter(([gap, , r]) => !r.resolved && gapById(gap.id)).length + same;
     const green = supportedCount ? ` · ${supportedCount} supported by documents (green)` : '';
     const failed = support.error ? ` · could not check which passages the documents support (${support.error}); your green passages are unchanged` : '';
     const tone = support.error || (added.message && !state.gaps.length) ? 'warn' : resolved ? 'ok' : '';
@@ -680,8 +742,30 @@ function summary({ added, resolved, stillOpen, updated, covered, message }) {
 /** Highlights whose text the writer has changed since they were created or last checked: [[gap, text]]. */
 function editedGaps() {
   return state.gaps
-    .map((gap) => [gap, markedText(gap.id)])
-    .filter(([gap, text]) => text && normalize(text) !== normalize(gap.checkedText ?? gap.quote));
+    .map((gap) => {
+      const text = markedText(gap.id);
+      const own = Boolean(text) && normalize(text) !== normalize(gap.checkedText ?? gap.quote);
+      const around = gap.around !== undefined && sentenceAround(gap.id) !== gap.around;
+      const sentence = own || (gap.sentence !== undefined && sentenceAround(gap.id, { next: false }) !== gap.sentence);
+      return [gap, text, own, own || around, sentence];
+    })
+    .filter(([, text, , edited]) => text && edited)
+    .map(([gap, text, own, , sentence]) => [gap, text, own, sentence]);
+}
+
+/**
+ * Remember the sentence each highlight sits in now, to notice edits around it before the next check.
+ * `before` holds the sentences as they were when the run started: a gap the run did not deal with,
+ * whose sentence the writer changed while the analysis was running, keeps its old baseline, so that
+ * edit is still noticed next time.
+ */
+function rememberSentences(before = {}, settled = new Set()) {
+  for (const g of state.gaps) {
+    const now = sentenceAround(g.id);
+    if (!settled.has(g.id) && g.id in before && before[g.id] !== now && g.around !== undefined) continue;
+    g.around = now;
+    g.sentence = sentenceAround(g.id, { next: false });
+  }
 }
 
 /** Scripted demo only: ask whether each edited highlight still rests on its assumption. Changes no state. */
@@ -702,9 +786,9 @@ function settleEdited(edited, found) {
   const unedited = state.gaps.filter((g) => !edited.some(([e]) => e === g));
   const uneditedRanges = unedited.map((g) => { const t = markedText(g.id); return t && locate(t)?.range; }).filter(Boolean);
   const taken = new Set();
-  let resolved = 0, updated = 0;
+  let resolved = 0, updated = 0, same = 0;
   // Work out every match first: refreshing a card takes its highlight off, which would shift the others.
-  const plan = edited.map(([gap, text]) => {
+  const plan = edited.map(([gap, text, own, sentence]) => {
     const mine = locate(text)?.range;
     let best = null, bestScore = 0;
     for (const x of fresh) {
@@ -714,27 +798,32 @@ function settleEdited(edited, found) {
       if (overlap(x.range, mine) && score > bestScore) { best = x; bestScore = score; }
     }
     if (best) taken.add(best.g);
-    return { gap, text, best, known: Boolean(mine) };
+    return { gap, text, own, sentence, best, known: Boolean(mine) };
   });
-  for (const { gap, text, best, known } of plan) {
+  for (const { gap, text, own, sentence, best, known } of plan) {
     if (best) {
+      // Only a card whose content changed says "Updated after your edit".
+      const changed = ['title', 'question', 'finding', 'verdict', 'basis'].some((k) => normalize(best.g[k] || '') !== normalize(gap[k] || ''));
       unwrap(gap.id); // syncMarks puts it back on the new quote
       Object.assign(gap, {
         quote: best.g.quote, title: best.g.title, question: best.g.question, assumption: best.g.assumption,
         lens: best.g.lens, verdict: best.g.verdict, basis: best.g.basis, finding: best.g.finding,
         evidence: best.g.evidence, doc_ids: best.g.doc_ids, severity: best.g.severity, statusNote: '',
       });
+      if (changed) { gap.reanalysed = Date.now(); updated++; } else if (sentence) same++; // the card says so until the next "Find gaps"
       delete gap.checkedText;
-      updated++;
-      log('gap_reanalysed', { gapId: gap.id, n: gap.n, verdict: gap.verdict, basis: gap.basis });
+      log('gap_reanalysed', { gapId: gap.id, n: gap.n, verdict: gap.verdict, basis: gap.basis, changed });
     } else if (known) {
-      remember(text, 'resolved');
+      // A rewritten highlight is remembered, so the same words are not raised again. One whose
+      // words are unchanged (only the sentence around it was edited) is not: if a later analysis
+      // raises it again, it comes back.
+      if (own) remember(text, 'resolved');
       state.gaps = state.gaps.filter((g) => g !== gap);
       resolved++;
       log('gap_resolved', { gapId: gap.id, n: gap.n, explanation: 'no longer raised by the analysis' });
     }
   }
-  return { resolved, updated, rest: { gaps: found.gaps.filter((g) => !taken.has(g)), message: found.message } };
+  return { resolved, updated, same, rest: { gaps: found.gaps.filter((g) => !taken.has(g)), message: found.message } };
 }
 
 /** Remember a passage so that unchanged text is not raised again. */
