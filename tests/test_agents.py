@@ -487,3 +487,24 @@ def test_heuristic_structure_never_invents():
     assert any("keep families together" in i.text for i in view.objective)
     assert any("never use force" in i.text for i in view.red_lines)
     assert all(i.basis == "framework" for i in view.open_questions)
+
+
+def test_negotiation_framework_reaches_every_agent():
+    """Practitioner guidance (facts and norms, the iceberg, stakeholders) is shared by all agents."""
+    from importlib import import_module
+
+    from sparring_partner.agents import chat, negotiation, support, worksheet
+
+    # the package exports functions named recheck and structure, so take the modules themselves
+    recheck, structure = (import_module(f"sparring_partner.agents.{m}") for m in ("recheck", "structure"))
+
+    for system in (gaps.SYSTEM, chat.DOC_SYSTEM, chat.CASE_SYSTEM, support.SYSTEM, worksheet.SYSTEM,
+                   structure.SYSTEM, recheck.SYSTEM):
+        assert negotiation.FRAMEWORK in system
+    # Socratic questions where the tool asks the negotiator something
+    assert negotiation.SOCRATIC in gaps.SYSTEM and negotiation.SOCRATIC in chat.DOC_SYSTEM
+    assert "motives are hypotheses by nature" in gaps.SYSTEM
+    assert 'Never flag a motive as "no reliable evidence"' in gaps.SYSTEM
+    assert gaps.SYSTEM.index("Phrasing the `question`") > gaps.SYSTEM.index("Task:")  # after gaps are defined
+    assert "Keep that question out of `follow_ups`" in chat.DOC_SYSTEM
+    assert "island of agreement" in worksheet.SYSTEM.lower()

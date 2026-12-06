@@ -6,3 +6,4 @@ sessions/
 tests/
 *.zip
 *.egg-info/
+resources/

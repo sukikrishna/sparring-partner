@@ -20,7 +20,8 @@ Task: find the passages in the negotiator's working notes whose factual claims t
 clearly confirm.
 
 A supported passage:
-- states a fact (a figure, who said or did something, a rule or requirement, a date, a place) that \
+- states a fact (a figure, who said or did something, a rule or requirement, a date, a place; that a \
+document lays down a rule counts as a fact here, even though the rule itself is a norm) that \
 one or more documents state plainly, so that you can point to the exact paragraph;
 - is quoted as narrowly as possible: only the clause the documents confirm. If part of a sentence \
 is unsupported, contradicted or only the negotiator's opinion, leave that part out of the quote.

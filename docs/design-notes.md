@@ -195,6 +195,15 @@ interaction log for studies, tests and CI.
   code, a signed cookie per browser, and every request (pages, data, API) checked
   in one place. On Vercel all traffic goes through the Python app for that reason,
   which also stops the per-role corpus files being served as plain static files.
+- **Practitioner guidance in the prompts (draft for review).** Every agent now reads a short
+  frame from frontline humanitarian negotiation practice (the CCHN Field Manual and trainers'
+  prompts): facts and norms and the island of agreement, the iceberg (position, reasoning,
+  motives, deeper layers more speculative) and stakeholders (power, urgency, legitimacy).
+  Questions on gap cards, and optionally at the end of a document-chat answer, follow a
+  Socratic stance; interpretations of motives are treated as hypotheses rather than flagged
+  for lacking a document; the worksheet's sections are defined in iceberg and island-of-
+  agreement terms. The wording lives in `sparring_partner/agents/negotiation.py`, so a
+  practitioner's edits land in one place. The interface is unchanged.
 - **The role barrier covers every path.** The corpus files are refused on the
   normalised path, so variants such as `//data/cases/x.json` no longer reach them.
 

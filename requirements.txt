@@ -1,5 +1,7 @@
 # Runtime dependencies for hosted deployments (e.g. Vercel). Local installs use
 # pyproject.toml: pip install -e ".[all]"
-fastapi>=0.110
-pydantic>=2.6
-anthropic>=2.6
+# Pinned to the versions tested for the study deployment: the HUIT gateway client
+# relies on the Anthropic SDK's Bedrock client internals (sparring_partner/llm.py).
+fastapi==0.165.2
+pydantic==2.14.4
+anthropic==2.17.0

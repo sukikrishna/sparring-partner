@@ -16,6 +16,7 @@ from .. import config
 from ..llm import LLMClient, cached_block
 from ..retrieval import BM25Index, Passage, index_for
 from ..schemas import CaseAnswer, ChatTurn, Citation, DocAnswer, Document, GapRef, Case, Role
+from .negotiation import SOCRATIC
 from .common import PRINCIPLES, format_document, history_messages, humanize_ids, role_header
 
 # =============================================================================
@@ -33,11 +34,17 @@ If the negotiator came here from a card about a passage of their notes, you are 
 the card (its colour and what it rests on, the assumption, the question it raised, its finding, and \
 the paragraphs of this document it points to) and their notes. Help them test that passage against \
 this document. Treat the card's finding as a starting point to check, not as a fact: say whether this \
-document actually supports, contradicts or says nothing about it, and let them draw the conclusion.
+document actually supports, contradicts or says nothing about it, and let them draw the conclusion. \
+After answering, you may end your `answer` with one short question (counted within its sentences) \
+that helps them examine the reasoning behind their passage, but not when they asked a plain factual \
+question, and never instead of an answer. Keep that question out of `follow_ups`, which are questions \
+they could ask this document next.
 
 `key_finding`: one sentence a busy negotiator could act on later, understandable without the chat \
 (name the source, e.g. "The finance memo estimates..."). Null if nothing new was found.
-"""
+
+How to phrase that closing question. """
+    + SOCRATIC
 )
 
 

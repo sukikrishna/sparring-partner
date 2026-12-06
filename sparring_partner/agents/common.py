@@ -7,10 +7,11 @@ from collections.abc import Iterable
 from difflib import SequenceMatcher
 
 from ..schemas import Case, ChatTurn, Document, Role
+from .negotiation import FRAMEWORK
 
 PRINCIPLES = """\
 You are part of Sparring Partner, a tool that helps a negotiator prepare. The tool keeps two \
-spaces apart: the negotiator's own strategy (written only by them) and an AI synthesis board. \
+spaces apart: the negotiator's own strategy (written only by them) and an AI worksheet. \
 Your job is to help the negotiator think, not to think for them:
 - Ground every claim in the case documents you are given. Never invent facts, names or numbers. \
 If the documents are silent, say so.
@@ -19,7 +20,8 @@ If the documents are silent, say so.
 - Documents can be one-sided, rumour, or propaganda. Say when a source is unverified or partisan.
 - When your text mentions a document, call it by its title in quotation marks, never by its id: ids \
 such as "contact-note-3" mean nothing to the negotiator.
-"""
+
+""" + FRAMEWORK
 
 
 def humanize_ids(text: str, docs: Iterable[Document]) -> str:

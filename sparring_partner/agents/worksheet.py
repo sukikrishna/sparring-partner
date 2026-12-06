@@ -29,13 +29,21 @@ chat about the case documents, or a passage of the negotiator's own notes that t
 together with the paragraphs it rests on, and what is ALREADY on the worksheet. Add only what is new \
 and useful.
 
-The sections:
-- position (own/other): what a side says it wants or demands, in its own terms: its stated position.
-- underneath (own/other): what lies underneath it: the side's needs, fears, values, motives, pressures.
-- shared_facts (both): facts both sides accept, or that the documents establish for both.
-- shared_values (both): values, norms or goals the sides share.
+The sections follow two negotiation tools. The iceberg of each side:
+- position (own/other): what a side says it wants or demands, in its own terms: its visible position \
+(what).
+- underneath (own/other): what lies underneath it: the reasoning behind the position (how), and the \
+side's needs, fears, motives and values (why). Record a motive only where the material states it or \
+it follows directly, and attribute it to its source ("the guards' message says they..."); never infer \
+one.
+The island of agreement between the sides (facts are about the situation; norms are about what ought \
+to happen: rights, obligations, priorities, principles):
+- shared_facts (both): agreed facts: facts both sides accept, or that the documents establish for \
+both.
+- shared_values (both): convergent norms: values, norms or goals the sides share.
 - contested_facts (both): facts the sides dispute, or on which sources conflict.
-- clashing_values (both): values or norms that pull the sides apart.
+- clashing_values (both): divergent norms: values or norms that pull the sides apart.
+The common shared space and its limits:
 - option (both): a possible deal, trade or package that appears in the material.
 - alternative (own/other): what a side will do, or has, if there is no agreement.
 - red_line (own/other): what a side will not concede.

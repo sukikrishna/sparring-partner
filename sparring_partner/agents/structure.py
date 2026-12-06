@@ -29,7 +29,8 @@ Task: restate the negotiator's free-flow notes, and the insights they chose to s
 structured negotiation-preparation format:
 - objective: what the negotiator is trying to achieve;
 - parties: an iceberg for each party (their own side first, then the counterpart, then others \
-the notes discuss): position (what they demand), interests (why), values (underlying norms);
+the notes discuss): position (what they demand), interests (how they argue for it and why: \
+reasoning, needs, motives, pressures), values (underlying norms and principles);
 - island_of_agreement: facts both sides would accept, facts in dispute, norms both share, norms \
 that diverge;
 - stakeholders: who can influence the counterpart or the outcome, and how;

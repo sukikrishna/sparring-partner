@@ -11,6 +11,7 @@ from __future__ import annotations
 from ..llm import LLMClient, LLMError, cached_block
 from ..schemas import NO_RELIABLE_EVIDENCE, RED_BASES, Case, Citation, Gap, GapSet, Role
 from .common import PRINCIPLES, anchor_quote, format_documents, humanize_ids, normalize, role_header
+from .negotiation import SOCRATIC
 
 SYSTEM = (
     PRINCIPLES
@@ -60,6 +61,10 @@ paragraphs on both sides;
 themselves. The question does not give the answer and does not tell them what to do; what the \
 documents say belongs in `finding`.
 
+Phrasing the `question`. """
+    + SOCRATIC
+    + """
+
 Not a gap (do not flag these):
 - A passage the negotiator has already marked as tentative or still to be checked, with words such as \
 "potentially", "maybe", "probably", "I think", "need to check" or a question mark. They already know \
@@ -70,6 +75,11 @@ or shows something that would change their plan.
 gap just because they say more. "incomplete_analysis" is for an omission that would change what the \
 negotiator should do or expect, not for missing detail, nuance or elaboration.
 - A short summary that the notes develop elsewhere (judge the notes as a whole, not line by line).
+- An interpretation of a side's motives or values (the deep part of the iceberg) merely because no \
+document states the motive: motives are hypotheses by nature. Flag it only if a reliable document \
+points against it ("contradicted", "conflicting_information") or shows something the interpretation \
+overlooks ("contradicted", "incomplete_analysis"). Never flag a motive as "no reliable evidence". A \
+motive written tentatively ("they probably want...") is covered by the first point above.
 The bar for qualifying is high: a passage qualifies only if an experienced negotiation coach would \
 raise it with this negotiator. Being flagged for things they already know, or for detail that would not \
 change their plan, makes people stop listening. Every passage that clears this bar should be returned.

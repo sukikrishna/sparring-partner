@@ -161,7 +161,7 @@ class DocAnswer(BaseModel):
     answer: str = Field(description="2-5 sentence answer grounded only in the open document.")
     cited_paragraphs: list[int] = Field(description="1-based paragraph numbers the answer relies on.")
     key_finding: str | None = Field(
-        description="One self-contained sentence worth saving to the synthesis board, or null if the "
+        description="One self-contained sentence worth saving to the worksheet, or null if the "
         "answer contains nothing new or the document is silent."
     )
     follow_ups: list[str] = Field(description="Up to 2 short follow-up questions the negotiator could ask next.")
@@ -191,7 +191,7 @@ class CaseAnswer(BaseModel):
     answer: str = Field(description="2-6 sentence answer grounded only in the provided passages.")
     citations: list[Citation]
     key_finding: str | None = Field(
-        description="One self-contained sentence worth saving to the synthesis board, or null."
+        description="One self-contained sentence worth saving to the worksheet, or null."
     )
     follow_ups: list[str] = Field(description="Up to 2 short follow-up questions.")
 
