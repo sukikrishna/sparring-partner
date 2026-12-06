@@ -229,14 +229,58 @@ def test_static_files(path):
         ({"ANTHROPIC_API_KEY": "k", "AWS_BEARER_TOKEN_BEDROCK": "k"}, "anthropic"),
         ({"AWS_BEARER_TOKEN_BEDROCK": "k", "SPARRING_PROVIDER": "anthropic"}, "anthropic"),
         ({}, "anthropic"),
+        ({"HUIT_API_KEY": "k"}, "huit"),
+        ({"HUIT_API_KEY": "k", "ANTHROPIC_API_KEY": "k"}, "huit"),
+        ({"HUIT_API_KEY": "k", "SPARRING_PROVIDER": "anthropic"}, "anthropic"),
     ],
 )
 def test_provider_selection(monkeypatch, env, expected):
-    for name in ("AWS_BEARER_TOKEN_BEDROCK", "ANTHROPIC_AWS_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "SPARRING_PROVIDER"):
+    for name in (*config.HUIT_KEY_VARS, *config.BEDROCK_KEY_VARS, *config.ANTHROPIC_KEY_VARS, "SPARRING_PROVIDER"):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     assert config._provider() == expected
+
+
+@pytest.mark.parametrize(
+    "primary, env, expected",
+    [
+        ("huit", {"ANTHROPIC_API_KEY": "k"}, "anthropic"),  # the Claude API backs up HUIT
+        ("huit", {}, None),  # no Claude API key, no backup
+        ("anthropic", {"ANTHROPIC_API_KEY": "k"}, None),  # never backs up itself
+        ("huit", {"ANTHROPIC_API_KEY": "k", "SPARRING_FALLBACK_PROVIDER": "none"}, None),
+    ],
+)
+def test_backup_provider(monkeypatch, primary, env, expected):
+    for name in (*config.ANTHROPIC_KEY_VARS, "SPARRING_FALLBACK_PROVIDER"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    assert config._fallback_provider(primary) == expected
+
+
+def test_backup_is_used_only_when_the_main_provider_is_unavailable():
+    from pydantic import BaseModel
+
+    from sparring_partner.llm import FallbackClient, LLMError, StubLLMClient
+
+    class Out(BaseModel):
+        x: int
+
+    class Down:
+        def __init__(self, unavailable):
+            self.unavailable, self.calls = unavailable, 0
+
+        def parse(self, **_):
+            self.calls += 1
+            raise LLMError("main failed", unavailable=self.unavailable)
+
+    backup = StubLLMClient({Out: lambda call: Out(x=1)})
+    args = {"task": "gaps", "system": "s", "messages": [], "output_format": Out}
+    assert FallbackClient(Down(True), backup).parse(**args).x == 1  # outage, budget cap: backup answers
+    with pytest.raises(LLMError):
+        FallbackClient(Down(False), backup).parse(**args)  # a refusal is not retried elsewhere
+    assert len(backup.calls) == 1
 
 
 def test_start_here_is_visible_to_role():
@@ -268,3 +312,90 @@ def test_frontend_files_carry_the_release_version():
     for path in (web / "js").glob("*.js"):
         for spec in re.findall(r"from '(\./[^']+)'", path.read_text()):
             assert spec.endswith(f".js?v={__version__}"), (path.name, spec)
+
+
+# ------------------------------------------------------------------ sign-in
+
+
+@pytest.fixture
+def locked(monkeypatch):
+    """The app with an access code set (as on the hosted study deployment)."""
+    monkeypatch.setattr(config, "ACCESS_CODE", "blue-heron-42")
+    monkeypatch.setattr(config, "AUTH_SECRET", "")
+    return TestClient(app)
+
+
+def test_everything_needs_sign_in_when_an_access_code_is_set(locked):
+    page = locked.get("/", follow_redirects=False)
+    assert page.status_code == 303 and page.headers["location"].startswith("/login.html?next=/")
+    assert locked.get("/js/main.js", follow_redirects=False).status_code == 303
+    assert locked.get("/data/demo/qiso-mayor.json", follow_redirects=False).status_code == 303
+    assert locked.get("/api/cases").status_code == 401
+    assert locked.post("/api/gaps", json={}).status_code == 401
+    # the sign-in page and the health check stay reachable
+    assert locked.get("/login.html").status_code == 200
+    assert locked.get("/api/health").json()["sign_in"] is True
+
+
+def test_sign_in_with_the_right_code_only(locked):
+    assert locked.post("/api/login", json={"code": "wrong"}).status_code == 401
+    assert "sp_session" not in locked.cookies
+    ok = locked.post("/api/login", json={"code": " blue-heron-42 "})  # stray spaces are forgiven
+    assert ok.status_code == 200
+    assert "httponly" in ok.headers["set-cookie"].lower()
+    assert locked.get("/api/cases").status_code == 200
+    assert locked.get("/").status_code == 200
+    locked.post("/api/logout")
+    assert locked.get("/api/cases").status_code == 401
+
+
+def test_forged_or_expired_sessions_are_rejected(locked):
+    import time
+
+    from sparring_partner import api as api_module
+
+    past = int(time.time()) - 10
+    locked.cookies.set("sp_session", f"{past}.{api_module._sign(past)}")
+    assert locked.get("/api/cases").status_code == 401  # expired
+    future = int(time.time()) + 3600
+    locked.cookies.set("sp_session", f"{future}.{'0' * 64}")
+    assert locked.get("/api/cases").status_code == 401  # bad signature
+    locked.cookies.set("sp_session", f"{future}.{api_module._sign(future)}")
+    assert locked.get("/api/cases").status_code == 200
+
+
+def test_the_app_is_open_without_an_access_code():
+    assert TestClient(app).get("/api/cases").status_code == 200
+
+
+@pytest.mark.parametrize("path", [
+    "/data/cases/qiso.json", "//data/cases/qiso.json", "/data//cases/qiso.json", "/data/cases//qiso.json",
+    "/data/cases/./qiso.json", "/data/cases/%2e/qiso.json", "/data/./cases/qiso.json",
+])
+def test_case_files_with_every_role_are_never_served(path):
+    """The full corpus files hold all roles' documents: path tricks must not reach them."""
+    res = TestClient(app).get(path)
+    assert res.status_code == 404 and '"documents"' not in res.text
+    assert TestClient(app).get("/data/cases/index.json").status_code == 200
+
+
+def test_no_sign_in_outlasts_the_session_length(locked):
+    import time
+
+    from sparring_partner import api as api_module
+
+    far = int(time.time()) + 10 * 365 * 86400  # forged by someone who knows the code
+    locked.cookies.set("sp_session", f"{far}.{api_module._sign(far)}")
+    assert locked.get("/api/cases").status_code == 401
+
+
+@pytest.mark.parametrize("cookie", ["9999999999.é", "1" * 5000 + "." + "a" * 64, "x", ".", "12.zz"])
+def test_malformed_cookies_are_just_signed_out(locked, cookie):
+    raw = {"cookie": f"sp_session={cookie}".encode("latin-1")}  # as raw bytes, the way a browser may send them
+    assert locked.get("/api/cases", headers=raw).status_code == 401
+    assert locked.get("/login.html", headers=raw).status_code == 200
+
+
+def test_login_with_a_broken_body_is_refused_not_an_error(locked):
+    res = locked.post("/api/login", content=b"\xff\xfe{", headers={"content-type": "application/json"})
+    assert res.status_code == 401

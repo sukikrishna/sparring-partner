@@ -1,13 +1,15 @@
 // Entry point: picks the case, role and mode, loads data, wires the columns.
 
-import { demoScripts, detectBackend, hasBackend, hasModel, listCases, loadCase, loadDemoScript, modelName } from './api.js?v=0.4.1';
-import { initEditor, loadNotes, readNotes, refreshPlaceholder, setStatus, syncMarks } from './editor.js?v=0.4.1';
-import { initSources, openInLibrary, renderSources } from './sources.js?v=0.4.1';
+import {
+  demoScripts, detectBackend, hasBackend, hasModel, listCases, loadCase, loadDemoScript, modelName, signInRequired, signOut,
+} from './api.js?v=0.5.0';
+import { initEditor, loadNotes, readNotes, refreshPlaceholder, setStatus, syncMarks } from './editor.js?v=0.5.0';
+import { initSources, openInLibrary, renderSources } from './sources.js?v=0.5.0';
 import {
   changed, exportSession, log, registerRenderer, resetSession, restore, save, state,
-} from './store.js?v=0.4.1';
-import { initSynthesis, renderSynthesis } from './synthesis.js?v=0.4.1';
-import { $, $$, download, el } from './util.js?v=0.4.1';
+} from './store.js?v=0.5.0';
+import { initSynthesis, renderSynthesis } from './synthesis.js?v=0.5.0';
+import { $, $$, download, el } from './util.js?v=0.5.0';
 
 function selectGap(id) {
   const gap = state.gaps.find((g) => g.id === id);
@@ -396,6 +398,7 @@ function wireTopbar() {
     download(`sparring-partner-${state.caseId}-${state.roleId}-${stamp}.json`, JSON.stringify(data, null, 2));
   });
   $('#help').addEventListener('click', () => $('#help-dialog').showModal());
+  $('#sign-out').addEventListener('click', () => { log('signed_out'); save(); signOut(); });
   $('#home-link').addEventListener('click', () => { if (!FIXED_START) showHome(); });
   window.addEventListener('popstate', followAddress);
   $('#brief-toggle').addEventListener('click', () => setBriefOpen(!$('#role-brief').hasAttribute('open')));
@@ -413,6 +416,7 @@ async function boot() {
   wireLayout();
 
   await detectBackend();
+  $('#sign-out').hidden = !signInRequired();
   try {
     cases = await listCases();
   } catch (err) {

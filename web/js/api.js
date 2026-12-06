@@ -16,11 +16,25 @@ export async function detectBackend() {
 }
 
 export const hasBackend = () => backend !== null;
+/** True when the server asks for an access code (so there is a session to sign out of). */
+export const signInRequired = () => Boolean(backend && backend.sign_in);
+
+/** The sign-in has expired (or was never made): go to the sign-in page, then come back here. */
+function toSignIn() {
+  location.assign(`login.html?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`);
+  return new Promise(() => {}); // the page is leaving; nothing after this should run
+}
+
+export async function signOut() {
+  try { await fetch('api/logout', { method: 'POST' }); } catch { /* signed out locally anyway */ }
+  location.assign('login.html');
+}
 export const hasModel = () => Boolean(backend && backend.llm);
 export const modelName = () => (backend && backend.model) || null;
 
 async function getJSON(url) {
   const res = await fetch(url, { cache: 'no-store' });
+  if (res.status === 401) return toSignIn();
   if (!res.ok) throw new Error(`${url}: ${res.status}`);
   return res.json();
 }
@@ -76,6 +90,7 @@ async function post(path, body) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+  if (res.status === 401) return toSignIn();
   if (!res.ok) {
     let detail = `${res.status}`;
     try { detail = (await res.json()).detail || detail; } catch { /* ignore */ }

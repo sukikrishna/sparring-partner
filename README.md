@@ -58,11 +58,11 @@ python3 -m venv .venv
 .venv/bin/sparring-partner serve          # http://127.0.0.1:8000
 ```
 
-**Live mode** (any case, any notes) needs access to Claude, either through the
-Claude API or through Amazon Bedrock:
+**Live mode** (any case, any notes) needs access to Claude: through Harvard's
+HUIT AI Services Bedrock gateway, the Claude API, or Amazon Bedrock:
 
 ```bash
-cp .env.example .env     # then set ANTHROPIC_API_KEY, or AWS_BEARER_TOKEN_BEDROCK + AWS_REGION
+cp .env.example .env     # then set HUIT_API_KEY (and optionally ANTHROPIC_API_KEY as a backup)
 .venv/bin/sparring-partner serve
 ```
 
@@ -96,35 +96,62 @@ Set in the environment or in `.env`:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | — | Enables live mode through the Claude API |
+| `HUIT_API_KEY` | — | Enables live mode through Harvard's HUIT Bedrock gateway (the portal app's *key*; the secret is not used). Preferred when set |
+| `SPARRING_HUIT_MODEL` | `us.anthropic.claude-sonnet-5-5` | Model on the HUIT gateway (`us.` keeps processing in US regions) |
+| `ANTHROPIC_API_KEY` | — | Enables live mode through the Claude API; with `HUIT_API_KEY` also set, it is the automatic backup |
+| `SPARRING_FALLBACK_PROVIDER` | `auto` | Backup when the main provider is unavailable (outage, budget cap, rejected key): `auto` (the Claude API if its key is set), `none`, or a provider |
 | `AWS_BEARER_TOKEN_BEDROCK` | — | Enables live mode through Amazon Bedrock (a Bedrock API key) |
 | `AWS_REGION` | `us-east-1` | Bedrock region where the Claude models are enabled |
-| `SPARRING_PROVIDER` | `auto` | `anthropic` or `bedrock`; `auto` uses Bedrock when only a Bedrock key is set |
+| `SPARRING_PROVIDER` | `auto` | `huit`, `anthropic` or `bedrock`; `auto` prefers HUIT, then Bedrock when only a Bedrock key is set |
 | `SPARRING_LLM_MODE` | `auto` | `auto`, `anthropic` (require a model) or `offline` |
-| `SPARRING_MODEL` | `claude-sonnet-5-5` (`anthropic.claude-sonnet-5-5` on Bedrock) | Model for all tasks |
+| `SPARRING_MODEL` | `claude-sonnet-5-5` | Model on the Claude API (and on Bedrock when Bedrock is the main provider) |
 | `SPARRING_EFFORT_GAPS` / `_CHAT` / `_STRUCTURE` / `_SUPPORT` / `_WORKSHEET` | `high` / `low` / `medium` / `medium` / `low` | Reasoning effort per task |
-| `SPARRING_FALLBACKS` | `default` (`off` on Bedrock) | Server-side refusal fallback (`off` to disable) |
+| `SPARRING_FALLBACKS` | `default` | Server-side refusal fallback on the Claude API (`off` to disable) |
+| `SPARRING_REQUEST_TIMEOUT` | `120` | Seconds before a model request is abandoned (then the backup is tried) |
+| `SPARRING_ACCESS_CODE` | — | When set, every page and API call needs signing in with this code (`/login.html`) |
+| `SPARRING_AUTH_SECRET` | derived from the code | Key that signs the sign-in cookie |
+| `SPARRING_SESSION_HOURS` | `72` | How long a sign-in lasts |
 | `SPARRING_RAW_DIR` | `cases_raw` | Raw case files for ingestion |
 | `SPARRING_ACCEPT_SESSION_LOGS` | `0` | `1` lets the browser post sessions to `/api/sessions` |
 
 ## Deploying
 
-The repository is ready for [Vercel](https://vercel.com): `vercel.json` serves
-`web/` as a static site and runs the API as a Python function from
-`api/index.py`.
+The repository is ready for [Vercel](https://vercel.com). Every request goes to
+the Python function in `api/index.py`, which serves the browser app as well as
+the API, so the sign-in check and the role barrier cover everything (Vercel's
+own static output, `public/`, holds only `robots.txt`).
 
-```bash
-npx vercel login
-npx vercel            # preview deployment; add --prod for production
-```
+1. In Vercel, **Add New → Project**, import the GitHub repository, and keep the
+   framework preset **Other** (`vercel.json` sets everything else).
+2. Under **Environment Variables**, add `HUIT_API_KEY`, `ANTHROPIC_API_KEY`
+   (backup), `SPARRING_ACCESS_CODE`, and `SPARRING_AUTH_SECRET` (a long random
+   string). Mark the keys as sensitive.
+3. Deploy. To deploy a branch other than the production branch, use its preview
+   URL, or set it as the production branch under **Settings → Git**.
 
-Without credentials the deployment runs the scripted demo. For live mode, add
-`AWS_BEARER_TOKEN_BEDROCK` and `AWS_REGION` (or `ANTHROPIC_API_KEY`) under the
-project's environment variables and redeploy. Note that the static site also
-serves the built corpora in `web/data/cases/`, so every role's documents are
-publicly readable on a hosted copy; only deploy cases you are allowed to publish.
+Or with the CLI: `npx vercel login`, then `npx vercel` (add `--prod` for
+production) and `npx vercel env add NAME`.
 
-Any other static host works for the demo alone (serve `web/`).
+Notes on hosting a study:
+
+- Choose an access code that is hard to guess (four or more random words): the
+  sign-in only slows guessing down. Set `SPARRING_AUTH_SECRET` too; without it,
+  anyone who knows the code could forge a sign-in (though never one that lasts
+  longer than `SPARRING_SESSION_HOURS`). Changing the code signs everyone out.
+- Everyone can use the same code at the same time: each browser has its own
+  sign-in and its own notes.
+
+- Notes, chats and the event log live in each participant's browser. Use
+  **Export** at the end of a session to keep them, then **Reset** before the next
+  participant on a shared machine (signing out keeps the notes).
+- The server has no writable disk on Vercel, so `/api/sessions` logging is not
+  available there.
+- A request may run for up to 300 seconds (Vercel's limit), which covers gap
+  finding; the HUIT gateway returns 429 once the app's monthly budget is spent,
+  and requests then go to the backup provider.
+
+Any other static host works for the scripted demo alone (serve `web/`), but
+it publishes every role's documents.
 
 ## Research use
 

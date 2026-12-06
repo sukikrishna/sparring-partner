@@ -2,12 +2,12 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "buildCommand": "",
-  "outputDirectory": "web",
+  "outputDirectory": "public",
   "functions": {
     "api/index.py": {
-      "includeFiles": "{sparring_partner,web/data}/**",
+      "includeFiles": "{sparring_partner,web}/**",
       "maxDuration": 300
     }
   },
-  "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index" }]
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
 }

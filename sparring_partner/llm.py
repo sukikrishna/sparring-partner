@@ -1,7 +1,8 @@
 """LLM access. Agents depend on the small ``LLMClient`` protocol only.
 
-``ClaudeClient`` calls the Messages API (Claude API or Amazon Bedrock) with
-structured outputs.
+``ClaudeClient`` calls the Messages API (Harvard's HUIT Bedrock gateway, the
+Claude API or Amazon Bedrock) with structured outputs. ``FallbackClient`` tries
+a backup provider when the main one is unavailable.
 ``StubLLMClient`` serves canned objects for tests. ``get_client()`` returns
 ``None`` when no model is configured, and every agent then falls back to a
 retrieval-only answer.
@@ -23,7 +24,16 @@ T = TypeVar("T", bound=BaseModel)
 
 
 class LLMError(RuntimeError):
-    """Raised when a model call fails in a way the user should see."""
+    """Raised when a model call fails in a way the user should see.
+
+    ``unavailable`` marks failures of the service rather than of the request (unreachable,
+    rejected key, budget or rate limit, server error, unknown model): another provider may
+    well succeed. A refusal or a malformed answer is not retried elsewhere.
+    """
+
+    def __init__(self, message: str, *, unavailable: bool = False) -> None:
+        super().__init__(message)
+        self.unavailable = unavailable
 
 
 class LLMClient(Protocol):
@@ -53,27 +63,34 @@ class ClaudeClient:
     """
 
     FALLBACK_BETA = "server-side-fallback-2026-07-01"
+    SERVICES = {"huit": "the HUIT Bedrock gateway", "bedrock": "Amazon Bedrock", "anthropic": "the Claude API"}
 
     @property
     def service(self) -> str:
-        return "Amazon Bedrock" if config.PROVIDER == "bedrock" else "the Claude API"
+        return self.SERVICES[self.provider]
 
-    def __init__(self) -> None:
+    def __init__(self, provider: str | None = None, *, max_retries: int = 2, timeout: float | None = None) -> None:
         import anthropic  # imported lazily: optional dependency
 
         self._anthropic = anthropic
-        if config.PROVIDER == "bedrock":
+        self.provider = provider or config.PROVIDER
+        self.model = config.model_for(self.provider)
+        common = {"timeout": timeout or config.REQUEST_TIMEOUT, "max_retries": max_retries}
+        if self.provider == "huit":
+            self._client = _huit_client(anthropic, **common)
+        elif self.provider == "bedrock":
             # Bedrock's Messages-API endpoint, authenticated with a Bedrock API
             # key (AWS_BEARER_TOKEN_BEDROCK).
-            self._client = anthropic.AnthropicBedrockMantle(aws_region=config.AWS_REGION)
+            self._client = anthropic.AnthropicBedrockMantle(aws_region=config.AWS_REGION, **common)
         else:
-            self._client = anthropic.Anthropic()
-        self._fallbacks = config.FALLBACKS == "default"
+            self._client = anthropic.Anthropic(**common)
+        # The server-side refusal fallback is a Claude API feature.
+        self._fallbacks = self.provider == "anthropic" and config.FALLBACKS == "default"
 
     def _kwargs(self, task: str, system: str, messages: list[dict]) -> dict[str, Any]:
-        spec = config.TASKS.get(task, {"model": config.DEFAULT_MODEL, "effort": "medium"})
+        spec = config.TASKS.get(task, {"effort": "medium"})
         kwargs: dict[str, Any] = {
-            "model": spec["model"],
+            "model": self.model,
             "max_tokens": config.MAX_TOKENS,
             "system": [cached_block(system)],
             "messages": messages,
@@ -100,18 +117,20 @@ class ClaudeClient:
                     response = self._client.beta.messages.parse(output_format=output_format, **kwargs)
                 else:
                     raise
-        except anthropic.AuthenticationError as err:
-            raise LLMError(f"{self.service} credentials were rejected.") from err
+        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as err:
+            raise LLMError(f"{self.service} credentials were rejected.", unavailable=True) from err
         except anthropic.NotFoundError as err:
-            raise LLMError(f"Model not found: {kwargs['model']}") from err
+            raise LLMError(f"Model not found: {kwargs['model']}", unavailable=True) from err
         except anthropic.RateLimitError as err:
-            raise LLMError(f"Rate limited by {self.service}; try again shortly.") from err
+            # On the HUIT gateway a 429 also means the app's monthly budget is used up.
+            raise LLMError(f"Rate or budget limit reached on {self.service}; try again shortly.", unavailable=True) from err
         except anthropic.APIStatusError as err:
-            raise LLMError(f"{self.service} error ({err.status_code}).") from err
-        except anthropic.APIConnectionError as err:
-            raise LLMError(f"Could not reach {self.service}.") from err
+            # 400 is the request's fault; 5xx (and anything odd) is the service's.
+            raise LLMError(f"{self.service} error ({err.status_code}).", unavailable=err.status_code != 400) from err
+        except anthropic.APIConnectionError as err:  # includes timeouts
+            raise LLMError(f"Could not reach {self.service}.", unavailable=True) from err
         except ImportError as err:  # e.g. Bedrock request signing without boto3
-            raise LLMError(f"{self.service} needs an API key (see .env.example).") from err
+            raise LLMError(f"{self.service} needs an API key (see .env.example).", unavailable=True) from err
 
         if response.stop_reason == "refusal":
             raise LLMError("The model declined this request.")
@@ -121,6 +140,41 @@ class ClaudeClient:
         if parsed is None:
             raise LLMError("The model returned no structured output.")
         return parsed
+
+
+def _huit_client(anthropic: Any, **kwargs: Any) -> Any:
+    """Harvard's AWS Bedrock gateway (HUIT AI Services).
+
+    It takes Bedrock's own request paths (/model/{id}/invoke), which the SDK's Bedrock client
+    builds, but authenticates with the portal app's API key in an ``x-api-key`` header instead
+    of AWS request signing. The portal's "secret" is not used.
+    """
+    key = next(os.environ[k] for k in config.HUIT_KEY_VARS if os.environ.get(k))
+
+    class HuitBedrock(anthropic.AnthropicBedrock):
+        def _prepare_request(self, request: Any) -> None:  # replaces AWS signing
+            request.headers.pop("Authorization", None)
+            request.headers["x-api-key"] = key
+
+    # `api_key` only stops the SDK from looking for AWS credentials; it is never sent.
+    return HuitBedrock(base_url=config.HUIT_BASE_URL, aws_region=config.AWS_REGION, api_key="unused", **kwargs)
+
+
+class FallbackClient:
+    """The main provider, and a backup for when it is unavailable (outage, budget cap,
+    rejected key). Each request tries the main provider first."""
+
+    def __init__(self, primary: LLMClient, backup: LLMClient) -> None:
+        self.primary, self.backup = primary, backup
+
+    def parse(self, *, task: str, system: str, messages: list[dict], output_format: type[T]) -> T:
+        try:
+            return self.primary.parse(task=task, system=system, messages=messages, output_format=output_format)
+        except LLMError as err:
+            if not err.unavailable:
+                raise
+            log.warning("%s; trying the backup provider", err)
+            return self.backup.parse(task=task, system=system, messages=messages, output_format=output_format)
 
 
 class StubLLMClient:
@@ -139,16 +193,6 @@ class StubLLMClient:
         return factory(call)  # type: ignore[return-value]
 
 
-def _has_credentials() -> bool:
-    if config.PROVIDER == "bedrock":
-        # A Bedrock API key. (Signing with IAM credentials instead would need boto3.)
-        return any(os.environ.get(k) for k in config.BEDROCK_KEY_VARS)
-    if any(os.environ.get(k) for k in config.ANTHROPIC_KEY_VARS):
-        return True
-    # Profiles from `ant auth login` live here; the SDK picks them up itself.
-    return os.path.isdir(os.path.expanduser("~/.config/anthropic"))
-
-
 _client: LLMClient | None = None
 _resolved = False
 
@@ -162,9 +206,17 @@ def get_client() -> LLMClient | None:
     mode = config.LLM_MODE
     if mode == "offline":
         _client = None
-    elif mode == "anthropic" or (mode == "auto" and _has_credentials()):
+    elif mode == "anthropic" or (mode == "auto" and config.has_credentials(config.PROVIDER)):
         try:
-            _client = ClaudeClient()
+            backup = config.FALLBACK_PROVIDER
+            if backup and config.has_credentials(backup):
+                # The backup is the retry: the main provider fails over at once.
+                _client = FallbackClient(
+                    ClaudeClient(config.PROVIDER, max_retries=0),
+                    ClaudeClient(backup, max_retries=0, timeout=config.BACKUP_TIMEOUT),
+                )
+            else:
+                _client = ClaudeClient()
         except ImportError:
             log.warning("anthropic package not installed; running offline (pip install 'sparring-partner[llm]')")
             _client = None

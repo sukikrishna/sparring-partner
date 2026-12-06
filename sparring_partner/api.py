@@ -10,14 +10,19 @@ files are therefore not served when the API is running.
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import hmac
 import json
 import logging
+import os
 import re
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, agents, config
@@ -57,6 +62,85 @@ async def _revalidate_static(request: Request, call_next):
     return response
 
 
+# -------------------------------------------------------------------- access
+#
+# With SPARRING_ACCESS_CODE set, every page and API call needs a signed-in browser: a cookie
+# holding an expiry time and its HMAC signature. On Vercel every request, static files
+# included, goes through this app (see vercel.json), so nothing is reachable without it.
+
+COOKIE = "sp_session"
+#: Reachable without signing in: the sign-in page and its endpoint, and the health check.
+PUBLIC_PATHS = {"/login.html", "/api/login", "/api/logout", "/api/health", "/robots.txt"}
+
+
+def _auth_key() -> bytes:
+    secret = config.AUTH_SECRET or f"sparring-partner-session:{config.ACCESS_CODE}"
+    return hashlib.sha256(secret.encode()).digest()
+
+
+def _sign(expires: int) -> str:
+    return hmac.new(_auth_key(), f"v1.{expires}".encode(), hashlib.sha256).hexdigest()
+
+
+def _session_cookie() -> tuple[str, int]:
+    max_age = int(config.SESSION_HOURS * 3600)
+    expires = int(time.time()) + max_age
+    return f"{expires}.{_sign(expires)}", max_age
+
+
+def signed_in(request: Request) -> bool:
+    if not config.ACCESS_CODE:
+        return True
+    expires, _, sig = request.cookies.get(COOKIE, "").partition(".")
+    # Malformed cookies are simply not a sign-in (never an error page).
+    if not (expires.isdigit() and len(expires) <= 12 and re.fullmatch(r"[0-9a-f]{64}", sig)):
+        return False
+    now = time.time()
+    # No sign-in lasts longer than SESSION_HOURS, even one forged by someone who knows the code.
+    if not now <= int(expires) <= now + config.SESSION_HOURS * 3600 + 60:
+        return False
+    return hmac.compare_digest(sig, _sign(int(expires)))
+
+
+@app.middleware("http")
+async def _require_sign_in(request: Request, call_next):
+    path = request.url.path
+    if signed_in(request) or path in PUBLIC_PATHS:
+        return await call_next(request)
+    if path.startswith("/api/"):
+        return JSONResponse(status_code=401, content={"detail": "Please sign in again."})
+    target = path + (f"?{request.url.query}" if request.url.query else "")
+    return RedirectResponse(f"/login.html?next={quote(target)}", status_code=303)
+
+
+def _is_https(request: Request) -> bool:
+    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "") == "https"
+
+
+@app.post("/api/login")
+async def login(request: Request) -> JSONResponse:
+    if not config.ACCESS_CODE:
+        return JSONResponse({"ok": True, "required": False})
+    try:
+        code = str((await request.json()).get("code", ""))
+    except (ValueError, AttributeError):  # not JSON, not UTF-8, or not an object
+        code = ""
+    if not hmac.compare_digest(code.strip().encode(), config.ACCESS_CODE.encode()):
+        await asyncio.sleep(1)  # slows down guessing
+        return JSONResponse(status_code=401, content={"detail": "That access code is not right."})
+    value, max_age = _session_cookie()
+    response = JSONResponse({"ok": True})
+    response.set_cookie(COOKIE, value, max_age=max_age, httponly=True, samesite="lax", secure=_is_https(request), path="/")
+    return response
+
+
+@app.post("/api/logout")
+def logout() -> JSONResponse:
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(COOKIE, path="/")
+    return response
+
+
 @app.exception_handler(CaseNotFound)
 async def _case_not_found(_: Request, err: CaseNotFound) -> JSONResponse:
     return JSONResponse(status_code=404, content={"detail": f"Unknown case: {err.args[0]}"})
@@ -87,7 +171,10 @@ def health() -> dict:
         "llm": client is not None,
         "model": config.DEFAULT_MODEL if client is not None else None,
         "provider": config.PROVIDER if client is not None else None,
+        "backup_provider": config.FALLBACK_PROVIDER if client is not None and config.FALLBACK_PROVIDER
+        and config.has_credentials(config.FALLBACK_PROVIDER) else None,
         "session_logs": config.ACCEPT_SESSION_LOGS,
+        "sign_in": bool(config.ACCESS_CODE),
     }
 
 
@@ -186,5 +273,20 @@ def corpus_file(name: str):
     return FileResponse(config.CORPUS_DIR / "index.json")
 
 
+class WebFiles(StaticFiles):
+    """The browser app's files, minus the per-case corpus files.
+
+    Those hold every role's documents, so serving them would bypass the role barrier. The
+    check runs on the normalised path, so variants such as //data/cases/x.json or
+    /data/cases/./x.json are refused too.
+    """
+
+    async def get_response(self, path: str, scope):
+        rel = os.path.normpath(path).replace(os.sep, "/").lstrip("/")
+        if rel.startswith("data/cases/") and rel != "data/cases/index.json":
+            raise HTTPException(404, "Use /api/cases/{case_id}?role=... instead")
+        return await super().get_response(path, scope)
+
+
 if Path(config.WEB_DIR).is_dir():
-    app.mount("/", StaticFiles(directory=config.WEB_DIR, html=True), name="web")
+    app.mount("/", WebFiles(directory=config.WEB_DIR, html=True), name="web")

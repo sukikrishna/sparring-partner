@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign in · Sparring Partner</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%235b45c9'/%3E%3Cpath d='M9 22l7-12 7 12' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  /* Self-contained: this page loads nothing from the signed-in app. */
+  :root {
+    --page: #f3f2ee; --panel: #fff; --ink: #1d2126; --ink-2: #3b4047; --muted: #6b7078; --line: #e3e0d8;
+    --ai: #5b45c9; --err: #b03a3a; --err-tint: #fcecec;
+    --serif: ui-serif, "Iowan Old Style", "Charter", "Palatino Linotype", Georgia, serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--page); color: var(--ink); font: 15px/1.5 var(--sans);
+         display: flex; flex-direction: column; }
+  header { background: #1f2227; color: #f5f3ee; padding: 10px 18px; display: flex; align-items: center; gap: 9px;
+           font-weight: 700; font-size: 15.5px; letter-spacing: .01em; }
+  .logo { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, var(--ai), #8c6df0); position: relative; flex: none; }
+  .logo::after { content: ""; position: absolute; inset: 6px 5px 5px; border: 2.5px solid #fff; border-bottom: 0; border-right: 0;
+                 transform: rotate(45deg) translate(1px, 2px); }
+  main { flex: 1; display: grid; place-items: center; padding: 24px 16px; }
+  .card { width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+          padding: 28px 28px 24px; box-shadow: 0 1px 2px rgba(25,25,20,.05), 0 8px 24px rgba(25,25,20,.06); }
+  h1 { font: 600 24px/1.25 var(--serif); margin: 0 0 6px; }
+  p { margin: 0 0 18px; color: var(--ink-2); }
+  label { display: block; font-weight: 600; font-size: 13.5px; margin-bottom: 6px; }
+  input { width: 100%; font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+  input:focus { outline: none; border-color: var(--ai); box-shadow: 0 0 0 3px rgba(91, 69, 201, .15); }
+  button { width: 100%; margin-top: 14px; font: 600 15px var(--sans); padding: 10px 14px; border: 0; border-radius: 9px;
+           background: #1f2227; color: #fff; cursor: pointer; }
+  button:hover { background: #33373e; }
+  button:disabled { opacity: .6; cursor: default; }
+  .error { margin: 12px 0 0; padding: 8px 11px; border-radius: 8px; background: var(--err-tint); color: var(--err); font-size: 14px; }
+  .error[hidden] { display: none; }
+  .foot { margin: 16px 0 0; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header><span class="logo" aria-hidden="true"></span>Sparring Partner</header>
+<main>
+  <form class="card" id="form" novalidate>
+    <h1>Welcome</h1>
+    <p>Enter the access code you were given to start preparing for the negotiation.</p>
+    <label for="code">Access code</label>
+    <input id="code" name="code" type="password" autocomplete="current-password" required autofocus>
+    <button type="submit" id="go">Sign in</button>
+    <div class="error" id="error" role="alert" hidden></div>
+    <p class="foot">Your notes stay in this browser. Sign-in lasts a few days on this device.</p>
+  </form>
+</main>
+<script>
+  // Only pages of this site are allowed as the page to return to. Parsing the URL the way the
+  // browser will (it drops tabs and new lines, and treats "\\" like "/") is what makes this safe.
+  function nextPage() {
+    try {
+      var u = new URL(new URLSearchParams(location.search).get('next') || '/', location.origin);
+      return u.origin === location.origin ? u.pathname + u.search + u.hash : '/';
+    } catch (e) { return '/'; }
+  }
+  var form = document.getElementById('form'), input = document.getElementById('code');
+  var go = document.getElementById('go'), error = document.getElementById('error');
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var code = input.value.trim();
+    if (!code) { error.textContent = 'Please enter the access code.'; error.hidden = false; input.focus(); return; }
+    go.disabled = true; go.textContent = 'Signing in…'; error.hidden = true;
+    fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code }) })
+      .then(function (res) {
+        if (res.ok) { location.replace(nextPage()); return; }
+        return res.json().catch(function () { return {}; }).then(function (body) {
+          throw new Error(body.detail || 'Could not sign in (' + res.status + ').');
+        });
+      })
+      .catch(function (err) {
+        error.textContent = err.message === 'Failed to fetch' ? 'Could not reach the server. Check your connection and try again.' : err.message;
+        error.hidden = false; go.disabled = false; go.textContent = 'Sign in'; input.select();
+      });
+  });
+</script>
+</body>
+</html>

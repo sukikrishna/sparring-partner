@@ -6,7 +6,7 @@
 <title>Sparring Partner</title>
 <meta name="description" content="Prepare for a negotiation: write your own strategy and check each passage against the case documents. Green is supported, red contradicted, amber uncertain.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%235b45c9'/%3E%3Cpath d='M9 22l7-12 7 12' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/app.css?v=0.4.1">
+<link rel="stylesheet" href="css/app.css?v=0.5.0">
 </head>
 <body class="loading">
 
@@ -26,6 +26,7 @@
     <button type="button" class="top-btn" id="help">How it works</button>
     <button type="button" class="top-btn" id="export" title="Download notes, insights, chats and the interaction log as JSON">Export</button>
     <button type="button" class="top-btn" id="reset">Reset</button>
+    <button type="button" class="top-btn" id="sign-out" hidden title="Sign out of Sparring Partner on this device (your notes stay in this browser)">Sign out</button>
   </div>
 </header>
 
@@ -130,7 +131,7 @@
   Sparring Partner did not finish loading. Your browser may be using an outdated copy of the app:
   press <b>Ctrl + Shift + R</b> (<b>⌘ + Shift + R</b> on a Mac) to reload it.
 </div>
-<script type="module" src="js/main.js?v=0.4.1"></script>
+<script type="module" src="js/main.js?v=0.5.0"></script>
 <script>
   // If the app's scripts never start (old cached copies, blocked files), say so instead of a faded page.
   // A slow but working load is not an error: the app sets __spBooted as soon as its code runs.

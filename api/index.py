@@ -1,7 +1,9 @@
 """Vercel entry point: the FastAPI app as a Python serverless function.
 
-Vercel serves the browser app in ``web/`` as static files and routes
-``/api/*`` here (see ``vercel.json``).
+Every request is routed here (see ``vercel.json``), the browser app's files
+included, so the sign-in check (SPARRING_ACCESS_CODE) and the role barrier
+cover everything. Vercel's own static output (``public/``) holds only
+robots.txt.
 """
 
 import sys

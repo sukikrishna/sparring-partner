@@ -185,6 +185,19 @@ interaction log for studies, tests and CI.
 - **One starting document** (the role card, or the Country Director's message for FWB),
   and no paragraph counts in the library (they read as a rating of importance).
 
+## Version 3.2: hosting the user study
+
+- **Harvard's Bedrock gateway first.** Model calls go to HUIT AI Services (Sonnet 5.5
+  through a US-only inference profile, billed to the project's portal app); the Claude
+  API takes over only when the gateway is unavailable (outage, budget cap, rejected
+  key), never for a refused or malformed answer.
+- **One shared access code.** A study needs the app kept private, not accounts: one
+  code, a signed cookie per browser, and every request (pages, data, API) checked
+  in one place. On Vercel all traffic goes through the Python app for that reason,
+  which also stops the per-role corpus files being served as plain static files.
+- **The role barrier covers every path.** The corpus files are refused on the
+  normalised path, so variants such as `//data/cases/x.json` no longer reach them.
+
 ## Open questions
 
 - **Argument map.** Visualising the strategy as an argument map (with
