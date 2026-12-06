@@ -172,3 +172,7 @@ ACCESS_CODE = os.environ.get("SPARRING_ACCESS_CODE", "").strip()  # a pasted new
 AUTH_SECRET = os.environ.get("SPARRING_AUTH_SECRET", "")
 #: How long a sign-in lasts.
 SESSION_HOURS = float(os.environ.get("SPARRING_SESSION_HOURS", "72"))
+#: Restrict the server to these "case:role" pairs (comma-separated), e.g. "alpha-camp:fwb" for a
+#: study where everyone plays one role: no request, however it is written, can then read another
+#: role's documents. Empty = every case and role.
+ALLOWED_ROLES = {s.strip() for s in os.environ.get("SPARRING_ALLOWED_ROLES", "").split(",") if s.strip()}

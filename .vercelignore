@@ -7,3 +7,6 @@ tests/
 *.zip
 *.egg-info/
 resources/
+.pytest_cache/
+.env.local
+.vercel

@@ -151,7 +151,13 @@ async def _llm_error(_: Request, err: LLMError) -> JSONResponse:
     return JSONResponse(status_code=503, content={"detail": str(err)})
 
 
+def _allowed(case_id: str, role_id: str) -> bool:
+    return not config.ALLOWED_ROLES or f"{case_id}:{role_id}" in config.ALLOWED_ROLES
+
+
 def _case_and_role(case_id: str, role_id: str):
+    if not _allowed(case_id, role_id):
+        raise HTTPException(404, f"Unknown role: {role_id}")
     case = load_case(case_id)
     try:
         return case, case.role(role_id)
@@ -180,7 +186,12 @@ def health() -> dict:
 
 @app.get("/api/cases")
 def cases() -> dict:
-    return {"cases": list_cases()}
+    out = []
+    for case in list_cases():
+        roles = [r for r in case["roles"] if _allowed(case["id"], r["id"])]
+        if roles:
+            out.append({**case, "roles": roles})
+    return {"cases": out}
 
 
 @app.get("/api/cases/{case_id}")
@@ -270,6 +281,8 @@ def corpus_file(name: str):
     """Only the case index is public; per-case files would bypass the role barrier."""
     if name != "index.json":
         raise HTTPException(404, "Use /api/cases/{case_id}?role=... instead")
+    if config.ALLOWED_ROLES:  # a one-role study lists only its own case and role
+        return cases()
     return FileResponse(config.CORPUS_DIR / "index.json")
 
 

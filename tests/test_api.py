@@ -399,3 +399,17 @@ def test_malformed_cookies_are_just_signed_out(locked, cookie):
 def test_login_with_a_broken_body_is_refused_not_an_error(locked):
     res = locked.post("/api/login", content=b"\xff\xfe{", headers={"content-type": "application/json"})
     assert res.status_code == 401
+
+
+def test_a_study_can_be_limited_to_one_role(monkeypatch):
+    """With SPARRING_ALLOWED_ROLES, no request can read another role's documents."""
+    monkeypatch.setattr(config, "ALLOWED_ROLES", {"alpha-camp:fwb"})
+    c = TestClient(app)
+    assert c.get("/api/cases/alpha-camp?role=fwb").status_code == 200
+    assert c.get("/api/cases/alpha-camp?role=commander").status_code == 404
+    assert c.get("/api/cases/qiso?role=mayor").status_code == 404
+    assert c.post("/api/chat/document", json={"case_id": "alpha-camp", "role_id": "commander", "doc_id": "commander-rolecard",
+                                              "question": "q", "notes": ""}).status_code == 404
+    for url in ("/api/cases", "/data/cases/index.json"):
+        listed = c.get(url).json()["cases"]
+        assert [(x["id"], [r["id"] for r in x["roles"]]) for x in listed] == [("alpha-camp", ["fwb"])]

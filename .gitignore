@@ -23,3 +23,8 @@ sessions/
 *:Zone.Identifier
 .idea/
 .vscode/
+.vercel
+.env*.local
+
+# Reference material shared by practitioners (not part of the app)
+resources/

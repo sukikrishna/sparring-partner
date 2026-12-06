@@ -111,6 +111,7 @@ Set in the environment or in `.env`:
 | `SPARRING_ACCESS_CODE` | — | When set, every page and API call needs signing in with this code (`/login.html`) |
 | `SPARRING_AUTH_SECRET` | derived from the code | Key that signs the sign-in cookie |
 | `SPARRING_SESSION_HOURS` | `72` | How long a sign-in lasts |
+| `SPARRING_ALLOWED_ROLES` | — | Limit the server to these `case:role` pairs (e.g. `alpha-camp:fwb` for a study where everyone plays one role) |
 | `SPARRING_RAW_DIR` | `cases_raw` | Raw case files for ingestion |
 | `SPARRING_ACCEPT_SESSION_LOGS` | `0` | `1` lets the browser post sessions to `/api/sessions` |
 
@@ -124,8 +125,9 @@ own static output, `public/`, holds only `robots.txt`).
 1. In Vercel, **Add New → Project**, import the GitHub repository, and keep the
    framework preset **Other** (`vercel.json` sets everything else).
 2. Under **Environment Variables**, add `HUIT_API_KEY`, `ANTHROPIC_API_KEY`
-   (backup), `SPARRING_ACCESS_CODE`, and `SPARRING_AUTH_SECRET` (a long random
-   string). Mark the keys as sensitive.
+   (backup), `SPARRING_ACCESS_CODE`, `SPARRING_AUTH_SECRET` (a long random
+   string), and for a one-role study `SPARRING_ALLOWED_ROLES` (e.g.
+   `alpha-camp:fwb`). Mark the keys as sensitive.
 3. Deploy. To deploy a branch other than the production branch, use its preview
    URL, or set it as the production branch under **Settings → Git**.
 
