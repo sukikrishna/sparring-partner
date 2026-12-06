@@ -413,3 +413,12 @@ def test_a_study_can_be_limited_to_one_role(monkeypatch):
     for url in ("/api/cases", "/data/cases/index.json"):
         listed = c.get(url).json()["cases"]
         assert [(x["id"], [r["id"] for r in x["roles"]]) for x in listed] == [("alpha-camp", ["fwb"])]
+
+
+@pytest.mark.parametrize("typed", ["blue-heron-42", "Blue Heron 42", "BLUEHERON42", " blue_heron-42 "])
+def test_access_code_forgives_capitals_spaces_and_hyphens(locked, typed):
+    assert locked.post("/api/login", json={"code": typed}).status_code == 200
+
+
+def test_access_code_still_needs_the_right_words(locked):
+    assert locked.post("/api/login", json={"code": "blue-heron-43"}).status_code == 401

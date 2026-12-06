@@ -113,6 +113,11 @@ async def _require_sign_in(request: Request, call_next):
     return RedirectResponse(f"/login.html?next={quote(target)}", status_code=303)
 
 
+def _loose(code: str) -> str:
+    """The access code as typed, forgiving capitals, spaces and hyphens ("Cedar Lantern" = "cedar-lantern")."""
+    return re.sub(r"[\s\-_]+", "", code).lower()
+
+
 def _is_https(request: Request) -> bool:
     return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "") == "https"
 
@@ -125,7 +130,7 @@ async def login(request: Request) -> JSONResponse:
         code = str((await request.json()).get("code", ""))
     except (ValueError, AttributeError):  # not JSON, not UTF-8, or not an object
         code = ""
-    if not hmac.compare_digest(code.strip().encode(), config.ACCESS_CODE.encode()):
+    if not hmac.compare_digest(_loose(code).encode(), _loose(config.ACCESS_CODE).encode()):
         await asyncio.sleep(1)  # slows down guessing
         return JSONResponse(status_code=401, content={"detail": "That access code is not right."})
     value, max_age = _session_cookie()
