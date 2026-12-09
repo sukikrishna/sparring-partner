@@ -4,12 +4,12 @@
 //   red    = the documents contradict it   (mark[data-verdict="contradicted"])
 //   amber  = the documents leave it open   (mark[data-verdict="uncertain"])
 
-import * as engine from './engine.js?v=0.5.1';
-import { feedWorksheet } from './synthesis.js?v=0.5.1';
-import { changed, doc, gapById, log, renumberGaps, state } from './store.js?v=0.5.1';
+import * as engine from './engine.js?v=0.5.2';
+import { feedWorksheet } from './synthesis.js?v=0.5.2';
+import { changed, doc, gapById, log, renumberGaps, state } from './store.js?v=0.5.2';
 import {
   $, $$, BARE_BULLET, LEGACY_LABELS, SCAFFOLD_LABELS, UNSURE_LABEL, debounce, el, escapeHTML, normalize, plural, stripScaffold, uid,
-} from './util.js?v=0.5.1';
+} from './util.js?v=0.5.2';
 
 const editor = () => $('#editor');
 let onSelectGap = () => {};

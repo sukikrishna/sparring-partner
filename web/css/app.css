@@ -272,6 +272,11 @@ body.resizing-cols { cursor: col-resize; user-select: none; -webkit-user-select:
 .sheet-section { margin: 4px 12px 2px; font-family: var(--serif); font-size: 17px; font-weight: 700; }
 .sheet-n { margin-right: 8px; color: #2f5fa8; }
 .sheet-intro { margin: 0 12px 8px; font-size: 12.5px; color: var(--muted); }
+.sheet-status { margin: 0 12px 8px; font-size: 12.5px; color: var(--muted); min-height: 0; }
+.sheet-status:empty { display: none; }
+.sheet-status[data-tone="busy"] { color: var(--ai); font-style: italic; }
+.sheet-status[data-tone="ok"] { color: var(--ok); }
+.sheet-status[data-tone="error"] { color: var(--err); background: var(--err-tint); padding: 5px 8px; border-radius: 8px; }
 
 .sheet-card { --tone: #5b6f8e; margin: 8px 10px; background: #fff; border: 1px solid var(--line); border-top: 4px solid var(--tone); border-radius: 6px; }
 .sheet-card.tone-own { --tone: #4f7a5f; }

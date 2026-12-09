@@ -6,9 +6,9 @@
 // document paragraphs it rests on, and can be edited or deleted. The worksheet only ever adds; it
 // never touches the negotiator's own notes.
 
-import * as engine from './engine.js?v=0.5.1';
-import { changed, log, state } from './store.js?v=0.5.1';
-import { $, button, el, humanizeIds, normalize, uid } from './util.js?v=0.5.1';
+import * as engine from './engine.js?v=0.5.2';
+import { changed, log, state } from './store.js?v=0.5.2';
+import { $, button, el, humanizeIds, normalize, uid } from './util.js?v=0.5.2';
 
 let openDoc = () => {};
 export function initSynthesis(opts) {
@@ -20,7 +20,7 @@ export function initSynthesis(opts) {
 const TABS = [
   {
     id: 'sides', n: '01', label: 'Sides & needs', title: 'What each side wants',
-    intro: 'This starts empty. Discuss the case with the AI; the sheet will fill as your thinking develops.',
+    intro: 'This starts empty. It fills in by itself as you ask the documents questions (right) and as “Find gaps” confirms passages of your notes (green).',
   },
   {
     id: 'agree', n: '02', label: 'Agreement & conflict', title: 'Where you agree and where you do not',
@@ -96,6 +96,8 @@ export function renderSynthesis() {
   body.append(el('div', { className: 'sheet' },
     el('h3', { className: 'sheet-title', text: 'Live preparation sheet' }),
     renderTabs(tab),
+    // A message belongs to the session it was written in (not to the next participant's, after Reset).
+    el('p', { className: 'sheet-status', id: 'sheet-status', dataset: { tone: status.session === state.sessionId ? status.tone : '' }, attrs: { role: 'status', 'aria-live': 'polite' }, text: status.session === state.sessionId ? status.text : '' }),
     el('h4', { className: 'sheet-section' }, el('span', { className: 'sheet-n', text: tab.n }), tab.title),
     el('p', { className: 'sheet-intro', text: state.mode === 'live' || state.worksheet.length
       ? tab.intro
@@ -195,6 +197,31 @@ function editEntry(item, li, textEl) {
 
 // ------------------------------------------------------------------ filling the sheet
 
+/**
+ * What the sheet is doing, shown under its tabs: an update in progress, what the last one added and
+ * where, or why it failed. Updates run in the background, so without this a failed or empty update
+ * looked like a broken sheet.
+ */
+const status = { text: '', tone: '', session: null };
+
+function setStatus(text, tone = '') {
+  Object.assign(status, { text, tone, session: state.sessionId });
+  const line = $('#sheet-status');
+  if (line) { line.textContent = text; line.dataset.tone = tone; }
+}
+
+/** "2 in Sides & needs, 1 in Deal options" for the entries just added. */
+function whereAdded(entries) {
+  const counts = new Map();
+  for (const it of entries) {
+    const tab = TABS.find((x) => x.id === SECTION_TAB[it.section]);
+    if (tab) counts.set(tab.label, (counts.get(tab.label) || 0) + 1);
+  }
+  return [...counts].map(([label, n]) => `${n} in ${label}`).join(', ');
+}
+
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
 /** One worksheet update at a time, so two answers arriving together cannot race or repeat each other. */
 let queue = Promise.resolve();
 
@@ -206,20 +233,34 @@ export function feedWorksheet(material) {
   const usable = (material || []).filter((m) => m.text && m.citations?.length);
   if (state.mode !== 'live' || !usable.length) return;
   const session = state.sessionId;
+  const fromNotes = usable.every((m) => m.kind === 'supported');
   queue = queue.then(async () => {
     if (state.sessionId !== session) return;
-    try {
-      const notes = await engine.updateWorksheet(state.worksheet, usable);
+    setStatus(fromNotes ? 'Updating the sheet from passages the documents confirm…' : 'Updating the sheet from your latest answer…', 'busy');
+    let notes = null, lastError = null;
+    for (let attempt = 0; attempt < 2 && !notes; attempt++) { // one retry: a brief network or gateway hiccup
+      try {
+        notes = await engine.updateWorksheet(state.worksheet, usable);
+      } catch (err) {
+        lastError = err;
+        log('error', { where: 'worksheet', attempt: attempt + 1, message: err.message });
+        if (attempt === 0) await sleep(2000);
+      }
       if (state.sessionId !== session) return; // case, role or Reset changed meanwhile
-      const origin = usable.every((m) => m.kind === 'supported') ? 'notes' : 'chat';
-      const added = addEntries(notes, origin);
-      log('worksheet_updated', { material: usable.length, added });
-      // Not while the writer is editing an entry: redrawing would take the text box away. The new
-      // entries are saved now and show up as soon as the edit is finished.
-      if (added) changed($('.sheet-edit') ? 'saveOnly' : 'left');
-    } catch (err) {
-      log('error', { where: 'worksheet', message: err.message });
     }
+    if (!notes) {
+      setStatus(`Could not update the sheet (${(lastError?.message || 'no answer').replace(/[.\s]+$/, '')}). It will try again with your next question.`, 'error');
+      return;
+    }
+    const before = state.worksheet.length;
+    const added = addEntries(notes, fromNotes ? 'notes' : 'chat');
+    log('worksheet_updated', { material: usable.length, added });
+    setStatus(added
+      ? `Added ${added} ${added === 1 ? 'entry' : 'entries'}: ${whereAdded(state.worksheet.slice(before))}.`
+      : (fromNotes ? 'Nothing new to add from the confirmed passages.' : 'Nothing new to add from that answer.'), added ? 'ok' : '');
+    // Not while the writer is editing an entry: redrawing would take the text box away. The new
+    // entries are saved now and show up as soon as the edit is finished.
+    if (added) changed($('.sheet-edit') ? 'saveOnly' : 'left');
   });
 }
 
