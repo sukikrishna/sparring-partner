@@ -3,10 +3,10 @@
 //  - live: the Python backend calling Claude
 // Every function returns plain objects in the same shape for both modes.
 
-import { api } from './api.js?v=0.5.0';
-import { Index, excerpt } from './search.js?v=0.5.0';
-import { state } from './store.js?v=0.5.0';
-import { normalize, similarity, sleep } from './util.js?v=0.5.0';
+import { api } from './api.js?v=0.5.1';
+import { Index, excerpt } from './search.js?v=0.5.1';
+import { state } from './store.js?v=0.5.1';
+import { normalize, similarity, sleep } from './util.js?v=0.5.1';
 
 let caseIndex = null;
 let caseIndexKey = null;
@@ -48,15 +48,19 @@ function matchScripted(entries, question) {
 const NO_EVIDENCE = 'No reliable evidence';
 /** "No reliable evidence", optionally followed by what the problem is; anything else becomes the bare phrase. */
 const noEvidenceFinding = (f) => (typeof f === 'string' && f.toLowerCase().startsWith(NO_EVIDENCE.toLowerCase()) ? f : NO_EVIDENCE);
+/** The highlight colour of a gap: red only where a document conflicts with the passage. */
+export const colourOf = (basis) => (basis === 'conflicting_information' ? 'contradicted' : 'uncertain');
+
 const shapeGap = (g) => {
   const verdict = g.verdict === 'contradicted' ? 'contradicted' : 'uncertain';
   const evidence = (g.evidence || []).map((c) => ({ docId: c.doc_id ?? c.docId, paragraph: c.paragraph }));
-  // Red is conflicting information or incomplete analysis; amber is "No reliable evidence" or balanced evidence.
+  // What the gap rests on, as the server judged it.
   const RED = ['conflicting_information', 'incomplete_analysis'];
   const basis = verdict === 'contradicted'
     ? (RED.includes(g.basis) ? g.basis : 'conflicting_information')
     : (g.basis === 'balanced_evidence' && evidence.length ? 'balanced_evidence' : 'no_reliable_evidence');
-  return { ...g, verdict, basis, finding: basis === 'no_reliable_evidence' ? noEvidenceFinding(g.finding) : (g.finding || ''), evidence };
+  // Its colour: only conflicting information is red. Incomplete analysis is amber, with the uncertain kinds.
+  return { ...g, verdict: colourOf(basis), basis, finding: basis === 'no_reliable_evidence' ? noEvidenceFinding(g.finding) : (g.finding || ''), evidence };
 };
 
 /** Returns {gaps: [...], message}. `ignore`: passages the writer already marked "not a gap". */

@@ -6,9 +6,9 @@
 // document paragraphs it rests on, and can be edited or deleted. The worksheet only ever adds; it
 // never touches the negotiator's own notes.
 
-import * as engine from './engine.js?v=0.5.0';
-import { changed, log, state } from './store.js?v=0.5.0';
-import { $, button, el, humanizeIds, normalize, uid } from './util.js?v=0.5.0';
+import * as engine from './engine.js?v=0.5.1';
+import { changed, log, state } from './store.js?v=0.5.1';
+import { $, button, el, humanizeIds, normalize, uid } from './util.js?v=0.5.1';
 
 let openDoc = () => {};
 export function initSynthesis(opts) {

@@ -2,13 +2,13 @@
 // one of them (its relevant paragraphs highlighted, with its own chat, "Rabbit Hole"), the full
 // document library, and a case-wide chat for questions that are not about one passage.
 
-import * as engine from './engine.js?v=0.5.0';
-import { dismissGap, gapsOverlapping, readNotes, scrollToGap, scrollToSupport, supportOverlapping } from './editor.js?v=0.5.0';
+import * as engine from './engine.js?v=0.5.1';
+import { dismissGap, gapsOverlapping, readNotes, scrollToGap, scrollToSupport, supportOverlapping } from './editor.js?v=0.5.1';
 import {
   changed, doc, gapById, log, state, supportById, thread, threadKey,
-} from './store.js?v=0.5.0';
-import { feedWorksheet } from './synthesis.js?v=0.5.0';
-import { $, $$, button, el, flash, humanizeIds, plural, uid } from './util.js?v=0.5.0';
+} from './store.js?v=0.5.1';
+import { feedWorksheet } from './synthesis.js?v=0.5.1';
+import { $, $$, button, el, flash, humanizeIds, plural, uid } from './util.js?v=0.5.1';
 
 /** Text from the model with any document ids shown as the document's title. */
 const say = (text) => humanizeIds(text, state.docsById);

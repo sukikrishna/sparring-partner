@@ -1,7 +1,7 @@
 // Application state, persistence (per case/role/mode in localStorage) and the
 // interaction event log used for exports and user studies.
 
-import { uid } from './util.js?v=0.5.0';
+import { uid } from './util.js?v=0.5.1';
 
 const VERSION = 2;
 
@@ -99,7 +99,10 @@ function migrateGaps() {
       const text = (g.checkedText || g.quote || '').trim();
       if (text && !state.ignored.some((i) => i.text === text)) state.ignored.push({ text, how: g.status, at: null });
     } else {
-      keep.push({ verdict: 'uncertain', basis: 'no_reliable_evidence', finding: 'No reliable evidence', evidence: [], ...g });
+      const gap = { verdict: 'uncertain', basis: 'no_reliable_evidence', finding: 'No reliable evidence', evidence: [], ...g };
+      // Saved before incomplete analysis turned amber: only conflicting information stays red.
+      if (gap.basis === 'incomplete_analysis') gap.verdict = 'uncertain';
+      keep.push(gap);
     }
   }
   state.gaps = keep;

@@ -2,14 +2,14 @@
 
 import {
   demoScripts, detectBackend, hasBackend, hasModel, listCases, loadCase, loadDemoScript, modelName, signInRequired, signOut,
-} from './api.js?v=0.5.0';
-import { initEditor, loadNotes, readNotes, refreshPlaceholder, setStatus, syncMarks } from './editor.js?v=0.5.0';
-import { initSources, openInLibrary, renderSources } from './sources.js?v=0.5.0';
+} from './api.js?v=0.5.1';
+import { initEditor, loadNotes, readNotes, refreshPlaceholder, setStatus, syncMarks } from './editor.js?v=0.5.1';
+import { initSources, openInLibrary, renderSources } from './sources.js?v=0.5.1';
 import {
   changed, exportSession, log, registerRenderer, resetSession, restore, save, state,
-} from './store.js?v=0.5.0';
-import { initSynthesis, renderSynthesis } from './synthesis.js?v=0.5.0';
-import { $, $$, download, el } from './util.js?v=0.5.0';
+} from './store.js?v=0.5.1';
+import { initSynthesis, renderSynthesis } from './synthesis.js?v=0.5.1';
+import { $, $$, download, el } from './util.js?v=0.5.1';
 
 function selectGap(id) {
   const gap = state.gaps.find((g) => g.id === id);
